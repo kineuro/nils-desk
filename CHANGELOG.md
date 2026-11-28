@@ -2,7 +2,9 @@
 
 All notable changes to the NILS desk are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta.
 
-## [Unreleased]
+## [1.0.0-beta.17] - 2026-11-28
+
+The seventeenth desk beta: a question the desk writes from the dataset viewer counts the kinds of scan the engine's pack says a question counts, so the desk and the assistant give one answer to one question. Against an engine that does not say which kinds, the desk writes what it wrote before.
 
 ### Changed
 
