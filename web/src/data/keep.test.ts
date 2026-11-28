@@ -277,10 +277,11 @@ describe("the kinds of scan a question counts unless it says (2026-11-28)", () =
         name: "disposition",
         values: ["acquisition", "scanner_derived", "reformat", "working_scan", "scout", "display_composite", "excluded"].map((id) => ({ id, label: id })),
         ask_default: ["acquisition", "scanner_derived"],
+        ask_default_clause: ["in", { unset: true }, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]],
       },
     ],
   }) as ScanKinds;
-  const DEFAULT = ["in", {}, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]];
+  const DEFAULT = ["in", { unset: true }, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]];
   const kinds = (k: { narrowed: { key: string; words: string; asked: boolean }[] }) => k.narrowed.filter((x) => x.key === "kinds").map((x) => [x.words, x.asked]);
 
   it("are written into each stack set a filter makes, never into a role's picks, and said among the filters", () => {
@@ -306,13 +307,21 @@ describe("the kinds of scan a question counts unless it says (2026-11-28)", () =
     expect((k.document.sets as Record<string, { where?: unknown[] }>).symri.where).toEqual([IN_MS, ["=", {}, ["axis", {}, "provenance"], "SyMRI"], DEFAULT]);
   });
 
-  it("leave a visit's reformats, scouts and working scans out, named and taken off what the page shows, the ruled-out ones named on their own", () => {
-    const shown = [scan(1, { axes: { disposition: "acquisition" } }), scan(2, { axes: { disposition: "scanner_derived" } }), scan(3, { axes: { disposition: "reformat" } }), scan(4, { axes: { disposition: "scout" } }), scan(5, { axes: { disposition: "excluded" } })];
-    const k = scansKept(MS, { subject: 1, subjectLabel: "9f3c", visit: "s34", label: "ses-1", number: 1, studies: [5], session: 34 }, shown, 5, KINDS);
+  it("leave a visit's reformats, scouts and working scans out, named and taken off what the page shows, the ruled-out ones named on their own, a scan not sorted yet counted", () => {
+    const shown = [scan(1, { axes: { disposition: "acquisition" } }), scan(2, { axes: { disposition: "scanner_derived" } }), scan(3, { axes: { disposition: "reformat" } }), scan(4, { axes: { disposition: "scout" } }), scan(5, { axes: { disposition: "excluded" } }), scan(6, { axes: {} })];
+    const k = scansKept(MS, { subject: 1, subjectLabel: "9f3c", visit: "s34", label: "ses-1", number: 1, studies: [5], session: 34 }, shown, 6, KINDS);
     expect(k.document.sets).toEqual({ scans: { grain: "stack", where: [["in", {}, ["field", {}, "study.id"], [5]], IN_MS, DEFAULT] } });
     expect(kinds(k)).toEqual([["only acquisitions and images made by the scanner; 2 scans of other kinds left out", true]]);
     expect(unasked(k).map((x) => x.words)).toEqual(["1 scan the pack ruled out"]);
-    expect(k.shown).toBe(2);
+    // the acquisition, the scanner's image and the scan not sorted yet
+    expect(k.shown).toBe(3);
+  });
+
+  it("count a scan not sorted yet as left out only where the engine's clause leaves it out (no clause served)", () => {
+    const listOnly = scanKindsOf({ axes: [{ name: "disposition", values: [{ id: "acquisition" }, { id: "reformat" }], ask_default: ["acquisition"] }] });
+    const k = scansKept(MS, { subject: 1, subjectLabel: "9f3c", visit: "s34", label: "ses-1", number: 1, studies: [5], session: 34 }, [scan(1, { axes: { disposition: "acquisition" } }), scan(2, { axes: {} })], 2, listOnly);
+    expect((k.document.sets as Record<string, { where?: unknown[] }>).scans.where?.at(-1)).toEqual(["in", {}, ["axis", {}, "disposition"], ["acquisition"]]);
+    expect(k.shown).toBe(1);
   });
 
   it("leave the browser's other kinds out, with words or without", () => {

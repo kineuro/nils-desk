@@ -7,8 +7,10 @@
 // taken as written. So the desk writes the same clause at the same sets,
 // and one question has one answer wherever it is asked: reformats, scouts,
 // working scans, display composites and excluded scans are left out until
-// the person asks for them. Where the catalog names no default (an older
-// engine), nothing is added.
+// the person asks for them. The clause is copied as the catalog serves it
+// (`ask_default_clause`), with `unset: true` so that a scan not sorted yet is
+// counted as the engine counts it. Where the catalog names no default (an
+// older engine), nothing is added.
 
 import type { Capabilities } from "../capabilities";
 import { door as served } from "../deployment";
@@ -26,12 +28,18 @@ export interface CatalogAxis {
   stores?: string;
   values?: { id: string; label?: string; aliases?: string[]; stored?: string }[];
   ask_default?: string[];
+  /** The clause that keeps them, as the engine's reading adds it: `["in", {unset: true}, ["axis", {}, "disposition"], [...]]`. */
+  ask_default_clause?: unknown;
 }
 
 /** The kinds of scan as the catalog serves them: those a question counts unless it says, and every name a kind goes by. */
 export interface ScanKinds {
-  /** The values written into the clause, as the catalog's `ask_default` gives them. */
+  /** The values the clause keeps, as the catalog's `ask_default` gives them (else as its clause writes them). */
   counted: string[];
+  /** The clause to write, as the catalog serves it; built from `ask_default` alone where an engine serves no clause. */
+  clause: unknown[];
+  /** Whether the clause keeps a scan with no kind yet (not sorted): `unset: true` on it. */
+  unset: boolean;
   /** Every name a value of the axis goes by (its id, label and aliases), folded to lower case: a person's word that is one names a kind. */
   names: string[];
   /** The other values of the axis, which a question leaves out until it names them, as their ids. */
@@ -42,13 +50,28 @@ export interface ScanKinds {
 export function scanKindsOf(catalog: { axes?: unknown } | null | undefined): ScanKinds | null {
   const axes = Array.isArray(catalog?.axes) ? (catalog.axes as CatalogAxis[]) : [];
   const axis = axes.find((a) => a && a.name === KIND_AXIS);
-  const counted = (axis?.ask_default ?? []).filter((v): v is string => typeof v === "string" && v !== "");
-  if (!axis || counted.length === 0) return null;
+  if (!axis) return null;
+  const served = servedClause(axis.ask_default_clause);
+  const listed = (axis.ask_default ?? []).filter((v): v is string => typeof v === "string" && v !== "");
+  const counted = listed.length > 0 ? listed : served ? (served[3] as string[]) : [];
+  if (counted.length === 0) return null;
+  const clause = served ?? ["in", {}, ["axis", {}, KIND_AXIS], [...counted]];
+  const unset = (clause[1] as { unset?: unknown }).unset === true;
   const names = new Set<string>();
   for (const v of axis.values ?? []) for (const name of [v.id, v.label, v.stored, ...(v.aliases ?? [])]) if (typeof name === "string" && name !== "") names.add(name.toLowerCase());
   for (const v of counted) names.add(v.toLowerCase());
   const others = (axis.values ?? []).map((v) => v.id).filter((id) => typeof id === "string" && !counted.includes(id));
-  return { counted, names: [...names], others };
+  return { counted, clause, unset, names: [...names], others };
+}
+
+/** The served clause where it is one the desk can copy: `in` over the axis with a list of values, its options an object; null otherwise. */
+function servedClause(c: unknown): unknown[] | null {
+  if (!Array.isArray(c) || c.length !== 4 || c[0] !== "in") return null;
+  const [, opts, on, values] = c;
+  if (typeof opts !== "object" || opts === null || Array.isArray(opts)) return null;
+  if (!Array.isArray(on) || on[0] !== "axis" || on[2] !== KIND_AXIS) return null;
+  if (!Array.isArray(values) || values.length === 0 || !values.every((v) => typeof v === "string" && v !== "")) return null;
+  return c;
 }
 
 /** Whether a person's word is the name of a kind of scan: then the person asked for that kind, and the default is not added. */
@@ -56,19 +79,25 @@ export function namesKind(kinds: ScanKinds, word: string): boolean {
   return kinds.names.includes(word.trim().toLowerCase());
 }
 
-/** Whether a value of the kinds kept counts a scan of this kind; a scan not sorted yet holds no kind, and no clause on it keeps it. */
+/** Whether the clause keeps a scan of this kind: one of the kinds it lists, or, with `unset`, a scan not sorted yet, which holds no kind. */
 export function counts(kinds: ScanKinds, kind: string | undefined): boolean {
-  return kind !== undefined && kinds.counted.includes(kind);
+  if (kind === undefined || kind === "") return kinds.unset;
+  return kinds.counted.includes(kind) || (kinds.clause[3] as string[]).includes(kind);
 }
 
-/** The clause that keeps the kinds a question counts unless it says. */
+/** The clause that keeps the kinds a question counts unless it says, a copy of the one the catalog serves. */
 export function kindsClause(kinds: ScanKinds): unknown[] {
-  return ["in", {}, ["axis", {}, KIND_AXIS], [...kinds.counted]];
+  return structuredClone(kinds.clause);
 }
 
-/** Whether a clause reads the axis anywhere in it, as the engine reads it: an `axis` node that names it. */
+/**
+ * Whether a clause says which kinds are meant, as the engine reads it: an
+ * `axis` node that names the axis anywhere in it, or a `picked` clause, the
+ * main scans already picked, which is a choice made as a list is.
+ */
 export function namesAxis(clause: unknown, axis: string = KIND_AXIS): boolean {
   if (!Array.isArray(clause)) return false;
+  if (clause[0] === "picked") return true;
   if (clause[0] === "axis" && clause[2] === axis) return true;
   return clause.some((part) => namesAxis(part, axis));
 }
@@ -83,8 +112,9 @@ type SetJson = { grain?: unknown; from?: unknown; where?: unknown; algebra?: unk
  * axis in, so the sets drawn from it read it too. Left as written: a set at
  * another grain, a group, the result of an algebra (its rows are other
  * sets'), and a stack set that starts from a list (a role, a selection, a
- * kept result, uploaded values) with the sets drawn from it, since the list
- * is what someone chose. The document given is not changed.
+ * kept result, uploaded values) or keeps the main scans picked (`picked`),
+ * with the sets drawn from it, since the list or the pick is what someone
+ * chose. The document given is not changed.
  */
 export function withKinds(document: Json, kinds: ScanKinds | null): { document: Json; added: string[] } {
   const sets = document.sets as Record<string, SetJson> | undefined;

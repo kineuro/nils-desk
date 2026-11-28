@@ -2,12 +2,13 @@
 // The kinds of scan a question counts unless it says: read from the
 // catalog's disposition axis, written into the stack sets the engine's
 // reading writes it into and nowhere else, turned off by a clause on the
-// axis anywhere in a set's chain, and nothing at all where the catalog
-// names no default.
+// axis or a pick anywhere in a set's chain, and nothing at all where the
+// catalog names no default. The clause is the one the catalog serves, which
+// counts a scan not sorted yet as the engine does.
 
 import { describe, expect, it } from "vitest";
 import type { Capabilities } from "../capabilities";
-import { kindsClause, kindsWhy, kindsWords, namesAxis, namesKind, scanKinds, scanKindsOf, withKinds, type ScanKinds } from "./kinds";
+import { counts, kindsClause, kindsWhy, kindsWords, namesAxis, namesKind, scanKinds, scanKindsOf, withKinds, type ScanKinds } from "./kinds";
 
 const AXIS = {
   name: "disposition",
@@ -20,10 +21,11 @@ const AXIS = {
     { id: "scout", label: "scout" },
   ],
   ask_default: ["acquisition", "scanner_derived"],
+  ask_default_clause: ["in", { unset: true }, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]],
 };
 const CATALOG = { axes: [{ name: "base", multi: false, stores: "id", values: [{ id: "T1w", label: "T1w" }] }, AXIS] };
 const KINDS = scanKindsOf(CATALOG) as ScanKinds;
-const DEFAULT = ["in", {}, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]];
+const DEFAULT = ["in", { unset: true }, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]];
 const T1 = ["=", {}, ["axis", {}, "base"], "T1w"];
 const doc = (sets: Record<string, unknown>) => ({ ast_version: 1, sets, out: { set: Object.keys(sets).at(-1), level: "count" } });
 
@@ -35,12 +37,35 @@ describe("the kinds the catalog names", () => {
     expect(namesKind(KINDS, "mpr")).toBe(true);
     expect(namesKind(KINDS, "t1w")).toBe(false);
     expect(kindsClause(KINDS)).toEqual(DEFAULT);
+    // a copy: changing what was written changes nothing served
+    (kindsClause(KINDS)[1] as Record<string, unknown>).unset = false;
+    expect(kindsClause(KINDS)).toEqual(DEFAULT);
+  });
+
+  it("are the clause as the catalog serves it, which counts a scan not sorted yet", () => {
+    expect(KINDS.unset).toBe(true);
+    expect(counts(KINDS, undefined)).toBe(true);
+    expect(counts(KINDS, "scanner_derived")).toBe(true);
+    expect(counts(KINDS, "reformat")).toBe(false);
+    // a catalog that serves the clause alone
+    const { ask_default: _, ...clauseOnly } = AXIS;
+    expect(scanKindsOf({ axes: [clauseOnly] })?.clause).toEqual(DEFAULT);
+    expect(scanKindsOf({ axes: [clauseOnly] })?.counted).toEqual(["acquisition", "scanner_derived"]);
+  });
+
+  it("are the list alone, written without the option, where an engine serves no clause: a scan not sorted yet is then left out", () => {
+    const { ask_default_clause: _, ...listOnly } = AXIS;
+    const k = scanKindsOf({ axes: [listOnly] }) as ScanKinds;
+    expect(kindsClause(k)).toEqual(["in", {}, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]]);
+    expect(counts(k, undefined)).toBe(false);
+    // a served clause the desk cannot copy is not copied
+    expect(scanKindsOf({ axes: [{ ...listOnly, ask_default_clause: ["=", {}, ["axis", {}, "base"], "T1w"] }] })?.clause).toEqual(["in", {}, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]]);
   });
 
   it("are none where the axis names no default, an engine from before", () => {
-    const { ask_default: _, ...older } = AXIS;
+    const { ask_default: _, ask_default_clause: __, ...older } = AXIS;
     expect(scanKindsOf({ axes: [older] })).toBeNull();
-    expect(scanKindsOf({ axes: [{ ...AXIS, ask_default: [] }] })).toBeNull();
+    expect(scanKindsOf({ axes: [{ ...older, ask_default: [] }] })).toBeNull();
     expect(scanKindsOf({})).toBeNull();
     expect(scanKindsOf(null)).toBeNull();
   });
@@ -79,6 +104,13 @@ describe("the default in a document", () => {
     const k = withKinds(branches, KINDS);
     expect(k.added).toEqual(["t1"]);
     expect((k.document.sets as Record<string, { where?: unknown[] }>).t1.where).toEqual([T1, DEFAULT]);
+  });
+
+  it("leaves a set that keeps the main scans picked as written, as a list, with the sets drawn from it", () => {
+    const picked = ["picked", { role: "t1w", dataset: "ms-a" }];
+    const d = doc({ main: { grain: "stack", where: [picked] }, under: { grain: "stack", from: "main", where: [T1] }, other: { grain: "stack", where: [T1] } });
+    expect(withKinds(d, KINDS).added).toEqual(["other"]);
+    expect(namesAxis(["and", {}, T1, picked])).toBe(true);
   });
 
   it("leaves a list someone chose, a group, an algebra and other grains as written", () => {

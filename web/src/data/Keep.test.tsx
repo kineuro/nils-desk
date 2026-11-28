@@ -119,7 +119,7 @@ function route(c: Call) {
   }
   if (u.pathname === "/api/ask/documents") return json({ document: 41, hash: "h", parent: null });
   // 2026-11-28: the kinds of scan a question counts unless it says, on the catalog's disposition axis
-  if (u.pathname === "/api/ask/catalog") return json({ axes: [{ name: "disposition", multi: false, stores: "id", values: [{ id: "acquisition", label: "acquisition" }, { id: "scanner_derived", label: "scanner derived" }, { id: "reformat", label: "reformat" }], ask_default: ["acquisition", "scanner_derived"] }] });
+  if (u.pathname === "/api/ask/catalog") return json({ axes: [{ name: "disposition", multi: false, stores: "id", values: [{ id: "acquisition", label: "acquisition" }, { id: "scanner_derived", label: "scanner derived" }, { id: "reformat", label: "reformat" }], ask_default: ["acquisition", "scanner_derived"], ask_default_clause: ["in", { unset: true }, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]] }] });
   if (u.pathname.startsWith("/api/ask/selections/")) {
     const name = decodeURIComponent(u.pathname.split("/").pop() ?? "");
     return name === "ms" ? json({ error: "ms is a cohort; a selection may take a cohort's name only as that cohort's own source ask" }, 409) : json({ id: 1, name, version: 2, hash: "h" });
@@ -233,7 +233,7 @@ describe("keeping what the dataset viewer shows", () => {
     await settle();
     expect(asked("/api/ask/catalog", "GET")).toHaveLength(1);
     const document = asked("/api/ask/diagnose")[0].body!.document as { sets: Record<string, { where?: unknown[]; from?: string }> };
-    expect(document.sets.region.where?.at(-1)).toEqual(["in", {}, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]]);
+    expect(document.sets.region.where?.at(-1)).toEqual(["in", { unset: true }, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]]);
     // a role's picks are a list someone chose: left as written, as the engine's reading leaves it
     expect(JSON.stringify(document.sets.main)).not.toContain("disposition");
     expect(values().filters).toBe("with a main T1w · with brain scans · only acquisitions and images made by the scanner");
