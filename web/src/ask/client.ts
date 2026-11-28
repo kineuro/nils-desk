@@ -257,6 +257,8 @@ export const ask = {
   /** The profile of one set, the document's answer by default: its subjects, sessions and stacks, its stack types, one stack field by value, and the demographics and clinical event kinds the role may read. */
   profile: (document_id: number, set?: string, field?: string) =>
     door<Profile>("POST", "/api/ask/profile", { document_id, ...(set ? { set } : {}), ...(field ? { field } : {}) }),
+  /** The catalog the caller may see: its axes (each with the values a question counts unless it says, where the pack names them), every level's first page and the rest. */
+  catalog: () => door<{ axes?: unknown } & Json>("GET", "/api/ask/catalog"),
   /** One page of a level's fields as the catalog lists them for the caller. */
   fields: (level: string, after?: string) =>
     door<{ level: string; fields: CatalogField[]; next: string | null; total: number }>(

@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 import type { Capabilities } from "../capabilities";
 import type { Diagnosis } from "../ask/client";
+import { scanKindsOf, type ScanKinds } from "../ask/kinds";
 import { browserKept, cannotPromote, countOf, grainWords, keepError, makerClause, mayCohort, maySelect, regionClause, scansKept, subjectsKept, unasked, visitsKept } from "./keep";
 import type { Scan } from "./scans";
 import type { Visit } from "./viewer";
@@ -266,5 +267,87 @@ describe("counts, words and who may keep", () => {
     expect(mayCohort(caps(["data:work", "query:see"]))).toBe(false);
     expect(mayCohort(caps(["data:see", "query:work"]))).toBe(false);
     expect(mayCohort(caps(["data:work", "query:work"], "quasi", doors.filter((d) => !d.includes("promote"))))).toBe(false);
+  });
+});
+
+describe("the kinds of scan a question counts unless it says (2026-11-28)", () => {
+  const KINDS = scanKindsOf({
+    axes: [
+      {
+        name: "disposition",
+        values: ["acquisition", "scanner_derived", "reformat", "working_scan", "scout", "display_composite", "excluded"].map((id) => ({ id, label: id })),
+        ask_default: ["acquisition", "scanner_derived"],
+        ask_default_clause: ["in", { unset: true }, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]],
+      },
+    ],
+  }) as ScanKinds;
+  const DEFAULT = ["in", { unset: true }, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]];
+  const kinds = (k: { narrowed: { key: string; words: string; asked: boolean }[] }) => k.narrowed.filter((x) => x.key === "kinds").map((x) => [x.words, x.asked]);
+
+  it("are written into each stack set a filter makes, never into a role's picks, and said among the filters", () => {
+    const k = subjectsKept(MS, { found: null, filter: ["main:t1w", "region:brain"] }, { shown: 4 }, KINDS);
+    const sets = k.document.sets as Record<string, { where?: unknown[] }>;
+    expect(sets.region.where?.at(-1)).toEqual(DEFAULT);
+    expect(sets.region.where).toHaveLength(3);
+    expect(sets.main).toEqual({ grain: "stack", from: "role:t1w", where: [IN_MS] });
+    expect(kinds(k)).toEqual([["only acquisitions and images made by the scanner", true]]);
+    // the name says what the person chose, not the default
+    expect(k.document.name).toBe("Subjects of ms-a, with a main T1w, with brain scans");
+    expect(unasked(k)).toEqual([]);
+  });
+
+  it("add nothing to a question with no stack set", () => {
+    const k = subjectsKept(MS, { found: null, filter: ["visits2"] }, { shown: 4 }, KINDS);
+    expect(JSON.stringify(k.document)).not.toContain("disposition");
+    expect(kinds(k)).toEqual([]);
+  });
+
+  it("are written into a visit's filters as into the subjects'", () => {
+    const k = visitsKept(MS, { id: 7, label: "9f3c" }, ["symri"], [], 1, KINDS);
+    expect((k.document.sets as Record<string, { where?: unknown[] }>).symri.where).toEqual([IN_MS, ["=", {}, ["axis", {}, "provenance"], "SyMRI"], DEFAULT]);
+  });
+
+  it("leave a visit's reformats, scouts and working scans out, named and taken off what the page shows, the ruled-out ones named on their own, a scan not sorted yet counted", () => {
+    const shown = [scan(1, { axes: { disposition: "acquisition" } }), scan(2, { axes: { disposition: "scanner_derived" } }), scan(3, { axes: { disposition: "reformat" } }), scan(4, { axes: { disposition: "scout" } }), scan(5, { axes: { disposition: "excluded" } }), scan(6, { axes: {} })];
+    const k = scansKept(MS, { subject: 1, subjectLabel: "9f3c", visit: "s34", label: "ses-1", number: 1, studies: [5], session: 34 }, shown, 6, KINDS);
+    expect(k.document.sets).toEqual({ scans: { grain: "stack", where: [["in", {}, ["field", {}, "study.id"], [5]], IN_MS, DEFAULT] } });
+    expect(kinds(k)).toEqual([["only acquisitions and images made by the scanner; 2 scans of other kinds left out", true]]);
+    expect(unasked(k).map((x) => x.words)).toEqual(["1 scan the pack ruled out"]);
+    // the acquisition, the scanner's image and the scan not sorted yet
+    expect(k.shown).toBe(3);
+  });
+
+  it("count a scan not sorted yet as left out only where the engine's clause leaves it out (no clause served)", () => {
+    const listOnly = scanKindsOf({ axes: [{ name: "disposition", values: [{ id: "acquisition" }, { id: "reformat" }], ask_default: ["acquisition"] }] });
+    const k = scansKept(MS, { subject: 1, subjectLabel: "9f3c", visit: "s34", label: "ses-1", number: 1, studies: [5], session: 34 }, [scan(1, { axes: { disposition: "acquisition" } }), scan(2, { axes: {} })], 2, listOnly);
+    expect((k.document.sets as Record<string, { where?: unknown[] }>).scans.where?.at(-1)).toEqual(["in", {}, ["axis", {}, "disposition"], ["acquisition"]]);
+    expect(k.shown).toBe(1);
+  });
+
+  it("leave the browser's other kinds out, with words or without", () => {
+    const all = [scan(1, { axes: { disposition: "acquisition" } }), scan(2, { axes: { disposition: "reformat" } })];
+    const plain = browserKept(MS, [], all, { read: 2, total: 2 }, KINDS);
+    expect(plain.document.sets).toEqual({ scans: { grain: "stack", where: [IN_MS, DEFAULT] } });
+    expect(plain.shown).toBe(1);
+    const t1 = browserKept(MS, ["t1w"], all, { read: 2, total: 2 }, KINDS);
+    expect((t1.document.sets as Record<string, { where?: unknown[] }>).scans.where).toEqual([["in", {}, ["field", {}, "id"], [1, 2]], IN_MS, DEFAULT]);
+    expect(t1.shown).toBe(1);
+  });
+
+  it("give way where the browser's words name a kind: the person asked for it, and the scans the words left stand", () => {
+    const reformats = [scan(2, { axes: { disposition: "reformat" } }), scan(3, { axes: { disposition: "reformat" } })];
+    const k = browserKept(MS, ["reformat"], reformats, { read: 9, total: 9 }, KINDS);
+    expect(k.document.sets).toEqual({ scans: { grain: "stack", where: [["in", {}, ["field", {}, "id"], [2, 3]], IN_MS] } });
+    expect(kinds(k)).toEqual([]);
+    expect(k.shown).toBe(2);
+  });
+
+  it("are none where the catalog names no default: every set as written, as before", () => {
+    const older = scanKindsOf({ axes: [{ name: "disposition", values: [{ id: "acquisition", label: "acquisition" }] }] });
+    expect(older).toBeNull();
+    const k = scansKept(MS, { subject: 1, subjectLabel: "9f3c", visit: "s34", label: "ses-1", number: 1, studies: [5], session: 34 }, [scan(3, { axes: { disposition: "reformat" } })], 1, older);
+    expect(k.document.sets).toEqual({ scans: { grain: "stack", where: [["in", {}, ["field", {}, "study.id"], [5]], IN_MS] } });
+    expect(k.narrowed).toEqual([]);
+    expect(k.shown).toBe(1);
   });
 });
