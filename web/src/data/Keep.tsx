@@ -30,6 +30,7 @@ import { suggestedCohort } from "./PromoteDialog";
 import { mayRunOnScans, StepsOver } from "./RunOnScans";
 import { plural } from "./viewer";
 import { HELD, heldRefusal, LIST_WHY } from "../ask/held";
+import { CATALOG_DOOR, scanKinds, type ScanKinds } from "../ask/kinds";
 
 
 const n = (v: number) => v.toLocaleString("en-US");
@@ -47,7 +48,7 @@ export interface Said {
 
 /** Why the page and the question may count differently, behind the "?". */
 const DIFFERS =
-  "A question leaves out the scans the pack ruled out, reads a visit as a session NILS built, and finds subjects by their subject code alone, so it can count otherwise than the page.";
+  "A question leaves out the scans the pack ruled out, counts acquisitions and images made by the scanner unless it asks for other kinds (reformats, scouts, working scans), reads a visit as a session NILS built, and finds subjects by their subject code alone, so it can count otherwise than the page.";
 
 type Count = { kind: "counting"; since: number } | { kind: "counted"; rows: number | null; subjects: number | null } | { kind: "refused"; detail: string } | { kind: "failed"; detail: string };
 
@@ -60,8 +61,13 @@ function countWords(kind: KeepKind, kept: Kept, c: { rows: number | null; subjec
   return `${grainWords(kept.grain, c.rows)} of ${plural(c.subjects, "subject")}`;
 }
 
-/** The two actions on a level's bar, the line a done one leaves, and the dialog they open; where `runs`, the scans shown, a third that runs a step over them. The question can take a read first (a search's subjects), so `kept` may answer later. */
-export function KeepActions({ caps, kept, ready, runs = false }: { caps: Capabilities; kept: () => Kept | Promise<Kept>; ready: boolean; runs?: boolean }) {
+/**
+ * The two actions on a level's bar, the line a done one leaves, and the dialog they open; where `runs`, the scans shown, a
+ * third that runs a step over them. The question can take a read first (a search's subjects), so `kept` may answer later.
+ * It is given the kinds of scan a question counts unless it says, as the engine's catalog names them (2026-11-28), or null
+ * where the catalog names none or the door is not served.
+ */
+export function KeepActions({ caps, kept, ready, runs = false }: { caps: Capabilities; kept: (kinds: ScanKinds | null) => Kept | Promise<Kept>; ready: boolean; runs?: boolean }) {
   const [open, setOpen] = useState<{ kind: KeepKind; kept: Kept } | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [preparing, setPreparing] = useState(false);
@@ -82,7 +88,8 @@ export function KeepActions({ caps, kept, ready, runs = false }: { caps: Capabil
     setRefused(null);
     let k: Kept | Promise<Kept>;
     try {
-      k = kept();
+      // the kinds are read from the catalog first, where it is served; an engine without the door keeps every set as written
+      k = served(caps, CATALOG_DOOR) ? scanKinds(caps).then((kinds) => kept(kinds)) : kept(null);
     } catch (e) {
       setRefused(messageOf(e));
       return;

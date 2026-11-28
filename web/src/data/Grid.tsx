@@ -562,11 +562,11 @@ function SubjectsLevel({ caps, scope, view, go }: LevelProps) {
         <KeepActions
           caps={caps}
           ready={!!page && list.fresh && !list.failed && page.matched > 0}
-          kept={() =>
+          kept={(kinds) =>
             // a search is kept as the subjects it found, by id: what was typed can be an identifier, and is never kept
             ask.q.trim() === ""
-              ? subjectsKept(scope, { found: null, filter: view.filter }, { shown: page?.matched ?? null })
-              : foundIds(scope, ask).then((found) => subjectsKept(scope, { found, filter: view.filter }, { shown: page?.matched ?? null }))
+              ? subjectsKept(scope, { found: null, filter: view.filter }, { shown: page?.matched ?? null }, kinds)
+              : foundIds(scope, ask).then((found) => subjectsKept(scope, { found, filter: view.filter }, { shown: page?.matched ?? null }, kinds))
           }
         />
       </div>
@@ -821,7 +821,7 @@ function VisitsLevel({ caps, scope, view, go, subject }: LevelProps & { subject:
         </span>
         <span className="vw-label apart">Only visits</span>
         <Chips offer={VISIT_FILTERS} on={view.vfilter} onToggle={(k) => go({ vfilter: toggled(view.vfilter, k) }, true)} />
-        <KeepActions caps={caps} ready={!!page && state.fresh && !state.failed && visits.length > 0} kept={() => visitsKept(scope, { id: subject, label: name }, view.vfilter, page?.visits ?? null, page?.matched ?? null)} />
+        <KeepActions caps={caps} ready={!!page && state.fresh && !state.failed && visits.length > 0} kept={(kinds) => visitsKept(scope, { id: subject, label: name }, view.vfilter, page?.visits ?? null, page?.matched ?? null, kinds)} />
       </div>
       {state.failed && <p className="warn">The visits could not be read: {state.failed}</p>}
       {!page && !state.failed && <Wait phase="reading the visits" since={state.since} size="panel" />}
@@ -1204,12 +1204,13 @@ function ScansLevel({ caps, scope, view, go, subject, visit }: LevelProps & { su
           caps={caps}
           ready={!!page && !load.failed && scans.length > 0}
           runs
-          kept={() =>
+          kept={(kinds) =>
             scansKept(
               scope,
               { subject, subjectLabel: name, visit, label: title, number: here?.number ?? null, studies: studiesOf(visit, here, scans), session: sessionOf(visit) },
               scans,
               page?.total ?? null,
+              kinds,
             )
           }
         />

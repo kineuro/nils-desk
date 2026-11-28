@@ -118,6 +118,8 @@ function route(c: Call) {
     return json(valid ? { valid: true, issues: [], funnel: [{ set: out, grain: "subject", stage: "source", rows: 9, subjects: 9 }, { set: out, grain: "subject", stage: "where", ...found }] } : { valid: false, issues: [{ code: "unknown_value", path: "sets.x", message: "ms-a is not a dataset of this registry", next: "" }], funnel: [] });
   }
   if (u.pathname === "/api/ask/documents") return json({ document: 41, hash: "h", parent: null });
+  // 2026-11-28: the kinds of scan a question counts unless it says, on the catalog's disposition axis
+  if (u.pathname === "/api/ask/catalog") return json({ axes: [{ name: "disposition", multi: false, stores: "id", values: [{ id: "acquisition", label: "acquisition" }, { id: "scanner_derived", label: "scanner derived" }, { id: "reformat", label: "reformat" }], ask_default: ["acquisition", "scanner_derived"] }] });
   if (u.pathname.startsWith("/api/ask/selections/")) {
     const name = decodeURIComponent(u.pathname.split("/").pop() ?? "");
     return name === "ms" ? json({ error: "ms is a cohort; a selection may take a cohort's name only as that cohort's own source ask" }, 409) : json({ id: 1, name, version: 2, hash: "h" });
@@ -223,6 +225,22 @@ describe("keeping what the dataset viewer shows", () => {
     const said = el.querySelector(".vw-said")!;
     expect(said.textContent).toBe("Saved as ms-a-t1w-brain, version 2. Selections");
     expect(said.querySelector("a")?.getAttribute("href")).toBe("#query/selections");
+  });
+
+  it("writes the kinds of scan the catalog counts unless asked into the filters' scan sets, and says so among the filters", async () => {
+    await open("#data/datasets/ms-a/view?mode=grid&filter=main:t1w,region:brain", caps7a([...DOORS, "GET /api/ask/catalog"], KEEPS));
+    act(() => button(el, "Save as a selection")!.click());
+    await settle();
+    expect(asked("/api/ask/catalog", "GET")).toHaveLength(1);
+    const document = asked("/api/ask/diagnose")[0].body!.document as { sets: Record<string, { where?: unknown[]; from?: string }> };
+    expect(document.sets.region.where?.at(-1)).toEqual(["in", {}, ["axis", {}, "disposition"], ["acquisition", "scanner_derived"]]);
+    // a role's picks are a list someone chose: left as written, as the engine's reading leaves it
+    expect(JSON.stringify(document.sets.main)).not.toContain("disposition");
+    expect(values().filters).toBe("with a main T1w · with brain scans · only acquisitions and images made by the scanner");
+    // the same document is kept
+    act(() => button(dialog()!, "Save")!.click());
+    await settle();
+    expect(asked("/api/ask/documents")[0].body).toEqual({ document });
   });
 
   it("keeps a search as the subjects it found, by id: what was typed goes into no address, history, storage or question", async () => {

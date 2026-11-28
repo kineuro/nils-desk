@@ -10,12 +10,17 @@
 // scans they leave are named one by one. This is the one place the desk
 // writes a document itself: the engine checks and counts it before anything
 // is kept, and keeps it as a card, as a selection or as a cohort's source.
+// Since 2026-11-28 each stack set it writes counts the kinds of scan a
+// question counts unless it says (the catalog's default on the disposition
+// axis), as the engine reads a question authored as text, so a selection
+// kept here and the assistant's answer count the same scans.
 
 import { HELD, heldRefusal } from "../ask/held";
 
 /** Why a held list makes no cohort: its rows are held back, which is no failure and no empty answer. */
 export const HELD_LIST = "The rows are held back, so they make no cohort.";
 import { DoorError, ask, door, results, type Diagnosis, type Json } from "../ask/client";
+import { counts, kindsWhy, kindsWords, namesKind, withKinds, type ScanKinds } from "../ask/kinds";
 import type { Capabilities } from "../capabilities";
 import { door as served } from "../deployment";
 import { may } from "../grants";
@@ -163,6 +168,25 @@ function documentOf(name: string, sets: Record<string, Json>, answer: string): J
   return { ast_version: 1, name, sets, out: { set: answer, level: "record" } };
 }
 
+/**
+ * The document with the kinds of scan a question counts unless it says, and
+ * the line that says so among what the page narrowed by; nothing where the
+ * catalog names no default or no stack set takes it. `left` is how many of
+ * the scans the page shows the clause leaves out, where the page knows.
+ */
+function withDefault(document: Json, kinds: ScanKinds | null, narrowed: Narrowed[], left: number | null = null): Json {
+  const k = withKinds(document, kinds);
+  if (k.added.length === 0 || !kinds) return document;
+  const other = left !== null && left > 0 ? `; ${plural(left, "scan")} of other kinds left out` : "";
+  narrowed.push({ key: "kinds", words: `only ${kindsWords(kinds.counted)}${other}`, asked: true, why: kindsWhy(kinds) });
+  return k.document;
+}
+
+/** How many of these scans the default leaves out that the pack did not rule out already (those are named on their own). */
+function otherKinds(scans: readonly Pick<Scan, "axes">[], kinds: ScanKinds | null): number {
+  return kinds ? scans.filter((s) => !ruledOut(s) && !counts(kinds, s.axes.disposition)).length : 0;
+}
+
 /** A name as a selection or a cohort takes it: letters, digits and hyphens. */
 function tagged(parts: string[]): string {
   return parts
@@ -188,7 +212,7 @@ const NO_LOOK = "No question asks whether a scan needs a look.";
  * 2026-10-10). Two values of one kind are either, as the subjects door reads
  * them; kinds are all of them.
  */
-export function subjectsKept(scope: Scope, view: { found: number[] | null; filter: string[] }, opts: { shown: number | null }): Kept {
+export function subjectsKept(scope: Scope, view: { found: number[] | null; filter: string[] }, opts: { shown: number | null }, scanKinds: ScanKinds | null = null): Kept {
   const s = scopeOf(scope);
   const sets: Record<string, Json> = { ...s.sets };
   const where: Clause[] = [...s.where];
@@ -240,7 +264,8 @@ export function subjectsKept(scope: Scope, view: { found: number[] | null; filte
   sets.subjects = set("subject", { of: s.of, where, has });
   const asked = narrowed.filter((x) => x.asked && x.key !== "q").map((x) => x.words);
   const name = `${scope.kind === "registry" ? "Subjects" : `Subjects of ${scope.kind === "cohort" ? `the cohort ${scope.name}` : scope.name}`}${asked.length > 0 ? `, ${asked.join(", ")}` : ""}`;
-  return { grain: "subject", where: scope.name, narrowed, document: documentOf(name, sets, "subjects"), shown: opts.shown, name: tagged(tags) };
+  const document = withDefault(documentOf(name, sets, "subjects"), scanKinds, narrowed);
+  return { grain: "subject", where: scope.name, narrowed, document, shown: opts.shown, name: tagged(tags) };
 }
 
 // ------------------------------------------------------------ one subject's visits
@@ -254,7 +279,7 @@ const NO_SESSION = "A question reads visits as the sessions NILS built, and thes
  * scans that hold it. A visit of studies that no session holds yet is no
  * session, so it is named and left out only on the person's word.
  */
-export function visitsKept(scope: Scope, subject: { id: number; label: string }, vfilter: string[], visits: Visit[] | null, shown: number | null): Kept {
+export function visitsKept(scope: Scope, subject: { id: number; label: string }, vfilter: string[], visits: Visit[] | null, shown: number | null, scanKinds: ScanKinds | null = null): Kept {
   const s = scopeOf(scope);
   const sets: Record<string, Json> = { ...s.sets };
   const has: { set: string; min: number }[] = [];
@@ -285,11 +310,12 @@ export function visitsKept(scope: Scope, subject: { id: number; label: string },
   sets.visits = set("session", { of: "subject", where: s.where, has });
   const asked = narrowed.filter((x) => x.asked).map((x) => x.words);
   const name = `Visits of subject ${subject.id} in ${scope.kind === "cohort" ? `the cohort ${scope.name}` : scope.name}${asked.length > 0 ? `, ${asked.join(", ")}` : ""}`;
+  const document = withDefault(documentOf(name, sets, "visits"), scanKinds, narrowed);
   return {
     grain: "session",
     where: `${scope.name} · ${subject.label}`,
     narrowed,
-    document: documentOf(name, sets, "visits"),
+    document,
     shown: shown === null ? null : Math.max(0, shown - (visits ?? []).filter((v) => v.session === null).length),
     name: tagged(tags),
   };
@@ -306,7 +332,13 @@ const RULED_OUT = "No question holds a scan the pack ruled out.";
  * session or without), inside the scope. The scans the pack ruled out are
  * shown on the page but held by no question, so they are named.
  */
-export function scansKept(scope: Scope, at: { subject: number; subjectLabel: string; visit: string; label: string; number: number | null; studies: number[]; session: number | null }, scans: Scan[] | null, total: number | null): Kept {
+export function scansKept(
+  scope: Scope,
+  at: { subject: number; subjectLabel: string; visit: string; label: string; number: number | null; studies: number[]; session: number | null },
+  scans: Scan[] | null,
+  total: number | null,
+  kinds: ScanKinds | null = null,
+): Kept {
   const s = scopeOf(scope);
   const sets: Record<string, Json> = { ...s.sets };
   const of = at.studies.length > 0 ? among(field("study.id"), at.studies) : eq(field("session.id"), at.session);
@@ -315,12 +347,15 @@ export function scansKept(scope: Scope, at: { subject: number; subjectLabel: str
   const narrowed: Narrowed[] = out > 0 ? [{ key: "ruled-out", words: `${plural(out, "scan")} the pack ruled out`, asked: false, why: RULED_OUT }] : [];
   const visit = at.number !== null ? `visit ${at.number}` : "a visit";
   const name = `Scans of ${visit} of subject ${at.subject} in ${scope.kind === "cohort" ? `the cohort ${scope.name}` : scope.name}`;
+  const other = otherKinds(scans ?? [], kinds);
+  const document = withDefault(documentOf(name, sets, "scans"), kinds, narrowed, scans === null ? null : other);
+  const left = narrowed.some((x) => x.key === "kinds") ? other : 0;
   return {
     grain: "stack",
     where: `${scope.name} · ${at.subjectLabel} · ${at.label}`,
     narrowed,
-    document: documentOf(name, sets, "scans"),
-    shown: total === null ? null : Math.max(0, total - out),
+    document,
+    shown: total === null ? null : Math.max(0, total - out - left),
     name: tagged([scope.name, `subject-${at.subject}`, at.number !== null ? `visit-${at.number}` : "visit"]),
   };
 }
@@ -336,7 +371,7 @@ const NOT_READ = "The filter has matched only the scans read so far.";
  * met the filter, and the ones the pack ruled out no question holds: both
  * are named.
  */
-export function browserKept(scope: Scope, words: string[], matched: Scan[], read: { read: number; total: number | null }): Kept {
+export function browserKept(scope: Scope, words: string[], matched: Scan[], read: { read: number; total: number | null }, kinds: ScanKinds | null = null): Kept {
   const s = scopeOf(scope);
   const sets: Record<string, Json> = { ...s.sets };
   const narrowed: Narrowed[] = [];
@@ -353,12 +388,18 @@ export function browserKept(scope: Scope, words: string[], matched: Scan[], read
   sets.scans = set("stack", { of: s.of, where });
   const name = `Scans of ${scope.kind === "cohort" ? `the cohort ${scope.name}` : scope.name}${filtered ? ", as the browser's filter left them" : ""}`;
   const seen = filtered ? matched.length : (read.total ?? matched.length);
+  // a word of the filter that names a kind of scan is the person asking for that kind: the scans it left stand as they are
+  const asks = kinds !== null && words.some((w) => namesKind(kinds, w));
+  const use = asks ? null : kinds;
+  const other = otherKinds(matched, use);
+  const document = withDefault(documentOf(name, sets, "scans"), use, narrowed, other);
+  const left = narrowed.some((x) => x.key === "kinds") ? other : 0;
   return {
     grain: "stack",
     where: scope.name,
     narrowed,
-    document: documentOf(name, sets, "scans"),
-    shown: Math.max(0, seen - out),
+    document,
+    shown: Math.max(0, seen - out - left),
     name: tagged([scope.name, filtered ? "filtered" : "scans"]),
   };
 }
