@@ -20,10 +20,12 @@ import { next } from "../held";
 import type { Cohort, CohortDetail } from "./cohorts";
 import { DataPage, chosenOf, firstChoice } from "./DataPage";
 import { forgetData, LIST, sourcesKept, whoOf } from "./kept";
-import { isCounted, type Dataset } from "./datasets";
+import { datasetOf } from "./batch";
+import { datasetState, isCounted, lastLine, type Dataset } from "./datasets";
 import { makingRefusal, nameRefusal } from "./NewCohort";
 import { STEP_RUN_DOORS } from "./stepRun";
-import { certainty, nextStep } from "./steps";
+import { sourceState } from "./sources";
+import { certainty, nextStep, readStopped } from "./steps";
 import { cardLine, clock, railOf, stepsOfSources, type DatasetSummary, type SummaryStep } from "./summary";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -1565,5 +1567,42 @@ describe("a dataset's proposed rule fixes (record 56)", () => {
     await page({ list: [done] });
     expect(host.querySelector(".dp-detail")).not.toBeNull();
     expect(host.querySelector(".dp-detail .fixes-line")).toBeNull();
+  });
+});
+
+describe("a dataset whose newest digests come as null (the Add crash, 2026-12-10)", () => {
+  // while a new dataset's first count runs, an engine before the fix lays its document with `recent: null`; the desk
+  // called `.some` on it and the page said "Cannot read properties of null" until a reload
+  const laid = (name: string, id: number): Dataset => ({ ...ds(name, id), counted: false, counting: true, counts_as_of: null, digests: { count: 0, first: null, last: null, recent: null } }) as Dataset;
+  // and one counted whose list of digests came as null all the same
+  const counted = { ...ds("ward-m", 14), digests: { count: 1, first: null, last: null, recent: null } } as Dataset;
+
+  it("reads null as no digest wherever the list is read", () => {
+    const u = laid("ward-n", 13);
+    expect(nextStep(u, null)).toEqual({ word: "Ready", step: "counting", label: "Counting", busy: true });
+    expect(datasetState(u)).toEqual({ words: "counting", tone: "neutral" });
+    expect(readStopped(u)).toBe(false);
+    expect(certainty(u)).toBeNull();
+    expect(railOf(u, null)).toEqual(Array(6).fill("unknown"));
+    expect(stepsOfSources(u)).toEqual([]);
+    expect(sourceState(u)).toEqual({ words: "counting", tone: "neutral" });
+    expect(nextStep(counted, null)).toEqual({ word: "Ready", step: "read-new", label: "Read new files", busy: false });
+    expect(datasetState(counted)).toEqual({ words: "up to date", tone: "ok" });
+    expect(readStopped(counted)).toBe(false);
+    expect(certainty(counted)).toMatchObject({ scans: 30, sure: 30, look: 0 });
+    expect(railOf(counted, null)).toEqual(["done", "done", "wait", "wait", "wait", "wait"]);
+    expect(stepsOfSources(counted).map((s) => s.step)).toEqual(["found", "read", "sorted", "main_scans", "pictures", "views"]);
+    expect(sourceState(counted)).toEqual({ words: "up to date", tone: "ok" });
+    expect(typeof lastLine(counted)).toBe("string");
+    expect(datasetOf({ id: 5, name: "elsewhere", state: "done", started_at: AT, finished_at: AT, epoch_after: null, seen: 0, parsed: 0, quarantined: 0, ingested: 0 }, [counted])).toBeNull();
+  });
+
+  it("draws the page with it chosen, its card and its detail counting, where the page threw before", async () => {
+    await page({ list: [done, laid("ward-n", 13), counted], query: { dataset: "ward-n" } });
+    expect(card("ward-n").querySelector(".dp-pick")?.textContent).toBe("ward-n");
+    expect(card("ward-m").querySelector(".dp-pick")?.textContent).toBe("ward-m");
+    const d = host.querySelector<HTMLElement>(".dp-detail")!;
+    expect(d.querySelector(".dp-detail-name")?.textContent).toBe("ward-n");
+    expect([...d.querySelectorAll<HTMLButtonElement>(".dp-acts button.button")].filter((b) => !b.classList.contains("secondary")).map((b) => [b.textContent, b.disabled])).toEqual([["Counting", true]]);
   });
 });

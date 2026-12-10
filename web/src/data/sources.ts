@@ -74,7 +74,7 @@ export interface Source {
   counted?: boolean;
   counting?: boolean;
   counts_as_of?: string | null;
-  digests?: { count: number; first: Pick<Digest, "id" | "name" | "state" | "started_at" | "finished_at"> | null; last: Pick<Digest, "id" | "name" | "state" | "started_at" | "finished_at"> | null; recent: Digest[] };
+  digests?: { count: number; first: Pick<Digest, "id" | "name" | "state" | "started_at" | "finished_at"> | null; last: Pick<Digest, "id" | "name" | "state" | "started_at" | "finished_at"> | null; recent: Digest[] | null };
   totals?: {
     subjects: number;
     studies: number;
@@ -153,7 +153,7 @@ export function digestMarks(d: Digest): { name: string; mark: Mark; words: strin
 /** What a source's card says first: reading, what waits, or that it is up to date. */
 export function sourceState(s: Source): { words: string; tone: "brand" | "caution" | "ok" | "neutral" } {
   if (!isCounted(s)) return { words: "counting", tone: "neutral" };
-  if (s.digests.recent.some((d) => d.state === "running")) return { words: "reading now", tone: "brand" };
+  if ((s.digests.recent ?? []).some((d) => d.state === "running")) return { words: "reading now", tone: "brand" };
   if (s.totals.to_sort > 0) return { words: `${s.totals.to_sort.toLocaleString("en-US")} to sort`, tone: "caution" };
   if (s.digests.count === 0) return { words: "not read yet", tone: "neutral" };
   return { words: "up to date", tone: "ok" };

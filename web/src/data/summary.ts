@@ -245,11 +245,12 @@ export function railOf(d: Dataset, s: DatasetSummary | null, pending = false): S
   // a tree's count that stopped short before it reached a file counted nothing, and says nothing of the tree (2026-10-17)
   const counted = (t: { files: number | null; partial?: boolean } | null | undefined) => (typeof t?.files === "number" && !(t.partial === true && t.files === 0) ? t.files : null);
   const files = counted(d.trees?.anon) ?? counted(d.trees?.originals) ?? 0;
-  const reading = d.digests.recent.some((b) => b.state === "running");
+  const recent = d.digests.recent ?? [];
+  const reading = recent.some((b) => b.state === "running");
   const found: Segment = !unknown && (files ?? 0) > 0 ? "done" : d.digests.count > 0 ? "done" : "wait";
   const read: Segment = reading ? "run" : d.digests.count > 0 && !readStopped(d) ? "done" : "wait";
   const t = d.totals;
-  const sorted: Segment = t.stacks > 0 && (t.unsorted ?? 0) === 0 && d.digests.recent.some((b) => (b.classified ?? 0) > 0) ? "done" : "wait";
+  const sorted: Segment = t.stacks > 0 && (t.unsorted ?? 0) === 0 && recent.some((b) => (b.classified ?? 0) > 0) ? "done" : "wait";
   if (!pending) return [found, read, sorted, "wait", "wait", "wait"];
   const known = (seg: Segment): Segment => (seg === "wait" ? "unknown" : seg);
   if (d.digests.count === 0) return [known(found), read, sorted, "wait", "wait", "wait"];
@@ -265,7 +266,7 @@ export function stepsOfSources(d: Dataset): SummaryStep[] {
   if (!isCounted(d)) return [];
   const rail = railOf(d, null);
   const state = (seg: Segment): StepState => (seg === "done" ? "done" : seg === "run" ? "running" : "waiting");
-  const last = d.digests.recent[0] ?? null;
+  const last = (d.digests.recent ?? [])[0] ?? null;
   const at = { job: null, started_at: last?.started_at ?? null, finished_at: last?.finished_at ?? null, progress: null };
   const none = { job: null, started_at: null, finished_at: null, progress: null };
   return [
