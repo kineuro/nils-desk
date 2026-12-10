@@ -2,6 +2,27 @@
 
 All notable changes to the NILS desk are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta.
 
+## [Unreleased]
+
+The review round: Review / Proposals leads with a card per run and accepts what a run proposed at or above a probability; the grid takes a run and a dataset from its address and writes corrections alone; a dataset's page says how many of its scans wait in Proposals.
+
+### Added
+
+- Review / Proposals leads with one card per pipeline run that left proposals waiting, newest first: the five newest, and the rest under **Older runs (N)**. A card says what ran over what (`Body part · study-a`, `Body part · study-a and 2 more`), when it started, the model and the run under it (`bodypart-fusion@r7 · run 41`), and a line per axis with its counts (`16 unsure · 3 sure`, `· 2 in a campaign`) and its acts: **Review**, the grid of that run's answers; **Commit N**, the run's sure answers, by the run; and **Accept at or above**. The model and axis cards follow under **By model**, every run together, as before. The cards come from the `by_run` and `by_dataset` lists of `GET /api/review/proposals`; against an engine that sends neither the page is what it was.
+- Accept at or above X on a run's line, and on a model's card while a dataset is chosen. X starts at the model's threshold and goes no higher, since the commit takes a run's sure answers whole. Beside it, live, what it would write: the unsure scans at or above X by value, as value tags, read from `GET /api/review/proposals/scans` with `min` = X within the run and the dataset, and the sure ones the commit takes. Its confirm says exactly what is written (`Accept 15 answers of bodypart-fusion@r7 on body part from run 41 at or above 0.80: 7 neck, 6 brain-neck, 2 spine. The model's probability is kept beside each. The 3 it was sure of are committed too.`). On confirm the sure answers are committed by the run and the dataset first (`POST /api/decisions/commit`), then `POST /api/review/proposals/accept-band` takes every unsure scan at or above X with no value, each as its own proposed value; the page's line follows the band's job and the re-sort it queued, as the grid's band accept is followed, and the page reads itself again. A refusal of the band after the commit went is said beside what the commit did.
+- A dataset choice above the Proposals page, a key per dataset proposals wait on with how many (`study-a 39`), kept in the address (`#review/proposals?dataset=study-a`). It narrows every read, link, commit, campaign and preview of the page to the dataset; a run over other datasets too is counted again within it.
+- On Data, a dataset's body-part step, and its post-contrast step where that model's answers wait, says how many of its scans wait in Proposals (`1,208 wait in Proposals`), a short link of its own above the step's Run that opens Review / Proposals on the dataset. The count is read from `GET /api/review/proposals?dataset=<name>` once the page is drawn and again when the summary moves, only for a person who may see review, and only where the engine says it narrowed its answer to the dataset.
+
+### Changed
+
+- The proposals grid takes a run and a dataset from its address (`#review/proposals/12/body_part?run=41&dataset=study-a`). Every door it calls takes them (the scans door, the page accept and the band accept), every link it draws keeps them, and its head shows each as a key with a button that drops it (`Every run, not only run 41`). The band's confirm names them (`41,212 scans from run 41 in study-a get body part = neck, ...`), and Escape and the way back lead to the Proposals page on the dataset.
+- A commit from a run's line goes by the run (and the dataset chosen), and a model card's commit and its campaign of the rest go by the dataset chosen; their dialogs say so (`3 scans from run 41 get body part = ...`).
+
+### Fixed
+
+- The grid's write button is live where the page holds corrections alone. A page where every scan was set apart and some were given another value disabled the button, though Accept would have written the corrections; it now says what it writes (`Write 3 corrections`), and the line after it says `Corrected 3 (1 brain, 1 chest, 1 spine) in your name`.
+- The Data page no longer fails on a dataset whose newest digests the engine sends as null (`digests.recent: null`, a dataset added and not yet counted): they read as none.
+
 ## [1.0.0-beta.17] - 2026-11-28
 
 The seventeenth desk beta: a question the desk writes from the dataset viewer counts the kinds of scan the engine's pack says a question counts, so the desk and the assistant give one answer to one question. Against an engine that does not say which kinds, the desk writes what it wrote before.
