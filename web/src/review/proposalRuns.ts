@@ -69,6 +69,8 @@ export interface DatasetEntry {
   staged: number;
   below: number;
   asked: number;
+  /** Every scan of it that waits, each once: a scan sure on one axis and unsure on another is one scan. */
+  scans: number;
 }
 
 /** The proposals door's answer: the rows within the filter, and the runs and datasets whole; `runs` null for an engine before the review round. */
@@ -117,20 +119,31 @@ export function runOf(v: unknown): RunEntry | null {
   };
 }
 
+/** One dataset of the door's list; its scans as the engine counts them, each once, or its three counts added where it does not. */
+function datasetOf(v: unknown): DatasetEntry[] {
+  const d = obj(v);
+  const name = str(d?.name);
+  if (!d || !name) return [];
+  const staged = count(d.staged);
+  const below = count(d.below);
+  const asked = count(d.asked);
+  return [{ name, staged, below, asked, scans: num(d.scans) ?? staged + below + asked }];
+}
+
 /** The proposals door's answer in one shape. */
 export function proposalsDocOf(raw: Json): ProposalsDoc {
   const f = obj(raw.filter);
   return {
     rows: Array.isArray(raw.proposals) ? raw.proposals.map(standingOf).filter((s): s is Standing => s !== null) : [],
     runs: Array.isArray(raw.by_run) ? raw.by_run.map(runOf).filter((r): r is RunEntry => r !== null) : null,
-    datasets: Array.isArray(raw.by_dataset) ? raw.by_dataset.flatMap((d) => (str(obj(d)?.name) ? [{ name: (d as Json).name as string, staged: count((d as Json).staged), below: count((d as Json).below), asked: count((d as Json).asked) }] : [])) : null,
+    datasets: Array.isArray(raw.by_dataset) ? raw.by_dataset.flatMap((d) => datasetOf(d)) : null,
     filter: f ? { run: num(f.run), dataset: str(f.dataset) } : null,
   };
 }
 
-/** What waits on a dataset for a person in Proposals: its sure answers to commit and its unsure ones to read. */
-export function waitingOf(d: Pick<DatasetEntry, "staged" | "below">): number {
-  return d.staged + d.below;
+/** What waits on a dataset for a person in Proposals: its scans with a sure answer to commit, an unsure one to read or one a campaign asks, each once. */
+export function waitingOf(d: Pick<DatasetEntry, "scans">): number {
+  return d.scans;
 }
 
 /** How many run cards show before the fold. */
@@ -448,7 +461,7 @@ export function waitingByStep(doc: ProposalsDoc, dataset: string): Partial<Recor
   if (doc.filter?.dataset !== dataset) return {};
   const out: Partial<Record<keyof typeof STEP_AXES, number>> = {};
   for (const [step, axes] of Object.entries(STEP_AXES) as [keyof typeof STEP_AXES, readonly string[]][]) {
-    const most = Math.max(0, ...axes.map((axis) => doc.rows.filter((s) => s.axis === axis).reduce((t, s) => t + s.staged.stacks + s.below.stacks, 0)));
+    const most = Math.max(0, ...axes.map((axis) => doc.rows.filter((s) => s.axis === axis).reduce((t, s) => t + s.staged.stacks + s.below.stacks + s.asked.stacks, 0)));
     if (most > 0) out[step] = most;
   }
   return out;

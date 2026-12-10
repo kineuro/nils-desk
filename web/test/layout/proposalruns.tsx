@@ -80,9 +80,9 @@ const RUNS = () => [
   run(36, BODY, "bp-infer@2", [axis("body_part", BODY, 1, 0)], ["study-a"], 1),
 ];
 const DATASETS = [
-  { name: "study-a", staged: 9, below: 30, asked: 2 },
-  { name: "study-b", staged: 3, below: 18, asked: 0 },
-  { name: "study-c", staged: 44, below: 236, asked: 0 },
+  { name: "study-a", staged: 9, below: 30, asked: 2, scans: 37 },
+  { name: "study-b", staged: 3, below: 18, asked: 0, scans: 21 },
+  { name: "study-c", staged: 44, below: 236, asked: 0, scans: 280 },
 ];
 
 const row = (model: { id: number; label: string }, a: string, staged: number, below: number, asked = 0, threshold = 0.9) => {

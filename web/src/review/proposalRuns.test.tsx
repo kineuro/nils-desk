@@ -85,9 +85,10 @@ const run = (id: number, over: Record<string, unknown> = {}) => ({
 
 /** Six runs, newest first: 221 read two datasets, 220 another alone. */
 const RUNS = [run(222), run(221, { datasets: ["study-a", "study-b"] }), run(220, { datasets: ["study-b"] }), run(219), run(218), run(217)];
+// study-a's scans counted once: 12 of them sure on one axis and unsure on another
 const DATASETS = [
-  { name: "study-a", staged: 20, below: 80, asked: 2 },
-  { name: "study-b", staged: 10, below: 40, asked: 0 },
+  { name: "study-a", staged: 20, below: 80, asked: 2, scans: 90 },
+  { name: "study-b", staged: 10, below: 40, asked: 0, scans: 50 },
 ];
 
 const row = (over: Record<string, unknown> = {}) => ({
@@ -196,6 +197,8 @@ describe("the door's runs and datasets", () => {
     // a run that names no model of its own takes its first axis's
     expect(doc.runs?.[1].model).toEqual(MODEL);
     expect(doc.datasets).toEqual(DATASETS);
+    // an engine that does not count each scan once has its three counts added
+    expect(proposalsDocOf({ count: 0, proposals: [], by_dataset: [{ name: "study-c", staged: 1, below: 2, asked: 3 }] }).datasets).toEqual([{ name: "study-c", staged: 1, below: 2, asked: 3, scans: 6 }]);
     expect(doc.filter).toEqual({ run: null, dataset: "study-a" });
     const older = proposalsDocOf({ count: 1, proposals: [row()] });
     expect([older.runs, older.datasets, older.filter]).toEqual([null, null, null]);
@@ -288,7 +291,7 @@ describe("the Proposals page, a card per run", () => {
     const choice = host.querySelector(".pr-datasets")!;
     expect([...choice.querySelectorAll("a.opt")].map((a) => [a.textContent, a.getAttribute("href"), a.classList.contains("on")])).toEqual([
       ["All datasets", "#review/proposals", true],
-      ["study-a100", "#review/proposals?dataset=study-a", false],
+      ["study-a90", "#review/proposals?dataset=study-a", false],
       ["study-b50", "#review/proposals?dataset=study-b", false],
     ]);
     // the head says no dataset of its own here: the keys do
@@ -377,7 +380,7 @@ describe("the Proposals page, a card per run", () => {
     });
     await open(ALL, { dataset: "study-a" });
     expect(e.of("GET", "/api/review/proposals").map((c) => c.query.toString())).toEqual(["dataset=study-a", "run=221&dataset=study-a"]);
-    expect([...host.querySelectorAll(".pr-datasets a.opt.on")].map((a) => a.textContent)).toEqual(["study-a100"]);
+    expect([...host.querySelectorAll(".pr-datasets a.opt.on")].map((a) => a.textContent)).toEqual(["study-a90"]);
     // the runs over the dataset alone; the one over two counted again within it
     expect(cards().map((c) => c.getAttribute("data-run"))).toEqual(["222", "221", "219", "218", "217"]);
     expect(host.querySelector("details.pr-older")).toBeNull();

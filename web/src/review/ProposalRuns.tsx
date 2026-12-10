@@ -43,7 +43,7 @@ const n = (v: number) => v.toLocaleString("en-US");
 /** The dataset choice above the page: All datasets, then each dataset proposals wait on, with what waits there. */
 export function DatasetChoice({ datasets, chosen }: { datasets: DatasetEntry[]; chosen: string | null }) {
   // a dataset chosen by its address stays offered while nothing waits on it any more
-  const list = chosen !== null && !datasets.some((d) => d.name === chosen) ? [...datasets, { name: chosen, staged: 0, below: 0, asked: 0 }] : datasets;
+  const list = chosen !== null && !datasets.some((d) => d.name === chosen) ? [...datasets, { name: chosen, staged: 0, below: 0, asked: 0, scans: 0 }] : datasets;
   return (
     <div className="chips pr-datasets" role="group" aria-label="Dataset">
       <a className={chosen === null ? "opt on" : "opt"} href={proposalsHref()} aria-current={chosen === null ? "page" : undefined}>
