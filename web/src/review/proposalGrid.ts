@@ -21,6 +21,7 @@ import { door as served } from "../deployment";
 import { may } from "../grants";
 import { href, narrow } from "../routes";
 import { jobOver, sortedLine } from "./resort";
+import { scopeOf, scopePhrase } from "./scope";
 import { axisTitle } from "./work";
 
 /** The doors, as the engine's capabilities name them. */
@@ -270,46 +271,7 @@ export interface Filter {
   dataset?: string | null;
 }
 
-/** The run and the dataset a filter narrows to, the part that is not the page's own value, band and size. */
-export interface Scope {
-  run?: number | null;
-  dataset?: string | null;
-}
-
-/** Whether a filter names a run or a dataset. */
-export function scoped(f: Scope | undefined): boolean {
-  return (f?.run ?? null) !== null || !!f?.dataset;
-}
-
-/** A run and a dataset in words: `run 222`, `study-a`, `run 222 in study-a`; empty for neither. */
-export function scopeWords(f: Scope | undefined): string {
-  const run = f?.run ?? null;
-  const dataset = f?.dataset || null;
-  if (run !== null && dataset) return `run ${run} in ${dataset}`;
-  if (run !== null) return `run ${run}`;
-  return dataset ?? "";
-}
-
-/** The run and the dataset as the doors take them: in a query or a body, each only where it is named. */
-export function scopeOf(f: Scope | undefined): { run?: number; dataset?: string } {
-  return { ...((f?.run ?? null) !== null ? { run: f!.run as number } : {}), ...(f?.dataset ? { dataset: f.dataset } : {}) };
-}
-
-/** A run and a dataset as the tail of a sentence: `from run 222`, `in study-a`, `from run 222 in study-a`; empty for neither. */
-export function scopePhrase(f: Scope | undefined): string {
-  if (!scoped(f)) return "";
-  return `${(f?.run ?? null) !== null ? "from" : "in"} ${scopeWords(f)}`;
-}
-
-/** The Proposals page, still narrowed to the dataset where one is chosen: `#review/proposals?dataset=study-a`. */
-export function proposalsHref(dataset?: string | null): string {
-  return narrow(href("review", "proposals"), { dataset: dataset || undefined });
-}
-
-/** Where the grid's way back goes: the Proposals page it came from where a run or a dataset narrows it, else Review. */
-export function backHref(f: Scope | undefined): string {
-  return scoped(f) ? proposalsHref(f?.dataset) : href("review");
-}
+export { backHref, proposalsHref, scoped, scopeOf, scopePhrase, scopeWords, type Scope } from "./scope";
 
 const prob = (v: string | undefined): number | null => {
   if (v === undefined || v === "") return null;

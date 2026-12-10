@@ -16,12 +16,16 @@ import { askedOf, chooseBody, valueWords, type Asked, type AskedCandidate } from
 import { askPeopleHref, asksPeople } from "./askPeople";
 import { CandidateList } from "./CandidateList";
 import { packRoles, refusalWords, review, type PackDoc } from "./client";
-import { modelGroups, standingActs, standingDoors, type Standing } from "./modelFamily";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { modelGroups, standingActs, type CommitAnswer, type Standing } from "./modelFamily";
 import { ModelFamily } from "./ModelFamily";
 import { CommitStandingDialog, RestCampaignDialog, StandingCard } from "./ModelStanding";
 import { committedLine, followLine, resortOf, useFollowedJob, type Resort } from "./resort";
 import { PickDialog } from "./PickDialog";
-import { gridHref, gridServed } from "./proposalGrid";
+import { bandResultOf, bandServed, gridHref, gridServed, refusedWords } from "./proposalGrid";
+import { acceptAtOrAbove, atOrAboveButton, atOrAboveConfirm, atOrAboveLine, proposalsDoors, runsShown, xWords, type AtOrAboveSent, type Preview } from "./proposalRuns";
+import { AtOrAbove, DatasetChoice, RunCards } from "./ProposalRuns";
+import type { Scope } from "./scope";
 import { borderOf, borderWords, occasionWords, PICK_BORDER, rolesOffered, type Border } from "./picks";
 
 const n = (v: number) => v.toLocaleString("en-US");
@@ -161,39 +165,89 @@ export function PicksFamily({ caps, packName = null, dataset, onChanged }: { cap
 /**
  * What models proposed (UX round 1): on an engine that counts them, one card per model and axis with its two acts,
  * commit the ones at or above the threshold and make the rest a campaign for oneself; the change matrix stays one
- * open away for a look value by value. On an older engine, the matrix alone.
+ * open away for a look value by value. On an older engine, the matrix alone. Review round (2026-12-10): where the
+ * engine lists its runs, a card per run leads, newest first, and a dataset chosen narrows the whole page.
  */
-export function ProposalsFamily({ caps, onChanged }: { caps: Capabilities; onChanged: (words: string) => void }) {
+export function ProposalsFamily({ caps, dataset = null, onChanged }: { caps: Capabilities; dataset?: string | null; onChanged: (words: string) => void }) {
   const acts = standingActs(caps);
   if (!acts.reads) return <ProposalGroups caps={caps} onChanged={onChanged} />;
-  return <ProposalStandings caps={caps} acts={acts} onChanged={onChanged} />;
+  return <ProposalStandings caps={caps} acts={acts} dataset={dataset} onChanged={onChanged} />;
 }
 
-function ProposalStandings({ caps, acts, onChanged }: { caps: Capabilities; acts: { commit: boolean; campaign: boolean }; onChanged: (words: string) => void }) {
-  const [load, again] = useRead(() => standingDoors.list());
-  const [committing, setCommitting] = useState<Standing | null>(null);
-  const [making, setMaking] = useState<Standing | null>(null);
+function ProposalStandings({ caps, acts, dataset, onChanged }: { caps: Capabilities; acts: { commit: boolean; campaign: boolean }; dataset: string | null; onChanged: (words: string) => void }) {
+  // the page is keyed by its dataset, so one read narrows it: an engine before the review round answers every row
+  const [load, again] = useRead(() => proposalsDoors.read(dataset ? { dataset } : undefined));
+  const [committing, setCommitting] = useState<{ s: Standing; scope?: Scope } | null>(null);
+  const [making, setMaking] = useState<{ s: Standing; scope?: Scope } | null>(null);
+  const [asking, setAsking] = useState<{ s: Standing; scope: Scope; p: Preview; sure: number } | null>(null);
   const [groups, setGroups] = useState(false);
   const [seen, setSeen] = useState(0);
-  // UX round 5: the re-sort a commit queued, followed until it is over; the page's line says how far
-  const [follow, setFollow] = useState<{ s: Standing; resort: Resort } | null>(null);
-  const followed = useFollowedJob(follow?.resort.job ?? null, () => {
+  const moved = () => {
     again();
     setSeen((x) => x + 1);
-  });
+  };
+  // UX round 5: the re-sort a commit queued, followed until it is over; the page's line says how far
+  const [follow, setFollow] = useState<{ s: Standing; resort: Resort } | null>(null);
+  const followed = useFollowedJob(follow?.resort.job ?? null, moved);
   useEffect(() => {
     if (follow) onChanged(followLine(follow.s, follow.resort, followed));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the line follows the job
   }, [follow, followed]);
-  const list = load.kind === "ready" ? load.value : [];
+  // the accept at or above X: its band's job followed as the grid's band accept is, then the re-sort the job queued
+  const [sent, setSent] = useState<AtOrAboveSent | null>(null);
+  const bandJob = useFollowedJob(sent?.done.queued?.job ?? null, moved);
+  const resortJob = useFollowedJob(bandJob?.state === "done" ? (bandResultOf(bandJob.result).resort?.job ?? null) : null);
+  useEffect(() => {
+    if (sent) onChanged(atOrAboveLine(sent, bandJob, resortJob));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the line follows the jobs
+  }, [sent, bandJob, resortJob]);
+  /** A commit answered: the re-sort it queued is followed, or an older engine's words said. */
+  const committed = (s: Standing, answer: CommitAnswer) => {
+    moved();
+    setSent(null);
+    const resort = resortOf(answer);
+    if (resort.job !== null) setFollow({ s, resort });
+    else {
+      setFollow(null);
+      onChanged(committedLine(s, answer));
+    }
+  };
+  const doc = load.kind === "ready" ? load.value : null;
+  const list = doc?.rows ?? [];
+  // null: an engine before the review round, and the page as it was
+  const byRun = doc?.runs ?? null;
+  const chosen = byRun !== null ? dataset : null;
+  const scope: Scope | undefined = chosen ? { dataset: chosen } : undefined;
+  const runs = byRun ? runsShown(byRun, chosen) : [];
+  const grid = gridServed(caps);
+  const runActs = { review: grid, commit: acts.commit, accept: grid && bandServed(caps) };
   return (
     <section className="stack roomy">
       <Reading load={load} what="the proposals" />
-      {load.kind === "ready" && list.length === 0 && <p className="meta">Nothing proposed. A model run from Pipelines proposes its values here.</p>}
+      {doc && byRun !== null && ((doc.datasets?.length ?? 0) > 0 || chosen !== null) && <DatasetChoice datasets={doc.datasets ?? []} chosen={chosen} />}
+      {doc && list.length === 0 && runs.length === 0 && <p className="meta">{chosen ? `Nothing proposed waits in ${chosen}.` : "Nothing proposed. A model run from Pipelines proposes its values here."}</p>}
+      {runs.length > 0 && (
+        <section className="stack roomy pr-runs" aria-label="Runs">
+          <div className="pr-band-head">
+            <span className="eyebrow">Runs</span>
+          </div>
+          <RunCards key={seen} runs={runs} dataset={chosen} acts={runActs} onCommit={(s, sc) => setCommitting({ s, scope: sc })} onAccept={(s, sc, p, sure) => setAsking({ s, scope: sc, p, sure })} />
+        </section>
+      )}
+      {runs.length > 0 && list.length > 0 && (
+        <div className="pr-band-head">
+          <span className="eyebrow">By model</span>
+        </div>
+      )}
       {list.map((s) => (
-        <StandingCard key={`${s.model.id}|${s.axis}`} s={s} acts={acts} onCommit={() => setCommitting(s)} onCampaign={() => setMaking(s)} reviewHref={gridServed(caps) ? gridHref(s.model.id, s.axis) : null} />
+        <StandingCard key={`${s.model.id}|${s.axis}`} s={s} acts={acts} onCommit={() => setCommitting({ s, scope })} onCampaign={() => setMaking({ s, scope })} reviewHref={grid ? gridHref(s.model.id, s.axis, scope) : null}>
+          {chosen !== null && runActs.accept && (s.commit.stacks === 0 || acts.commit) && s.below.stacks + s.commit.stacks > 0 && (
+            <AtOrAbove key={seen} s={s} scope={{ dataset: chosen }} sure={s.commit.stacks} onAsk={(p) => setAsking({ s, scope: { dataset: chosen }, p, sure: s.commit.stacks })} />
+          )}
+        </StandingCard>
       ))}
-      {load.kind === "ready" && list.length > 0 && (
+      {/* the matrix reads every run and every dataset: it stays with the whole page */}
+      {doc && list.length > 0 && chosen === null && (
         <details className="proposal-groups" onToggle={(e) => setGroups((e.target as HTMLDetailsElement).open)}>
           <summary>Value by value</summary>
           {groups && (
@@ -210,23 +264,47 @@ function ProposalStandings({ caps, acts, onChanged }: { caps: Capabilities; acts
       )}
       {committing && (
         <CommitStandingDialog
-          s={committing}
+          s={committing.s}
+          scope={committing.scope}
           onClose={() => setCommitting(null)}
           onDone={(answer) => {
-            const s = committing;
+            const s = committing.s;
             setCommitting(null);
-            again();
-            setSeen((x) => x + 1);
-            const resort = resortOf(answer);
-            if (resort.job !== null) setFollow({ s, resort });
-            else {
-              setFollow(null);
-              onChanged(committedLine(s, answer));
-            }
+            committed(s, answer);
           }}
         />
       )}
-      {making && <RestCampaignDialog s={making} onClose={() => setMaking(null)} />}
+      {making && <RestCampaignDialog s={making.s} scope={making.scope} onClose={() => setMaking(null)} />}
+      {asking && (
+        <ConfirmDialog
+          title={`Accept at or above ${xWords(asking.p.x)}`}
+          words={atOrAboveConfirm(asking.s, asking.scope, asking.p, asking.sure)}
+          button={atOrAboveButton(asking.p, asking.sure)}
+          busyWords="Accepting…"
+          go={() => acceptAtOrAbove(asking.s, asking.scope, asking.p, asking.sure)}
+          onClose={() => setAsking(null)}
+          onDone={(done) => {
+            const a = asking;
+            setAsking(null);
+            // the sure ones alone: followed as a commit is
+            if (done.committed && !done.queued && !done.refused) return committed(a.s, done.committed);
+            moved();
+            setFollow(null);
+            setSent({ s: a.s, scope: a.scope, preview: a.p, sure: a.sure, done });
+          }}
+          onRefused={(e) => {
+            // the registry moved meanwhile (a decision, a campaign, another run): the page is read again, as the grid's band accept
+            const r = refusedWords(e);
+            if (!r.stale) return r.words;
+            setAsking(null);
+            setSent(null);
+            setFollow(null);
+            onChanged(r.words);
+            moved();
+            return null;
+          }}
+        />
+      )}
     </section>
   );
 }

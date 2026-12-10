@@ -12,6 +12,7 @@ import { door as served } from "../deployment";
 import { may } from "../grants";
 import type { ReviewItem } from "../ops/client";
 import { membersOf } from "./client";
+import { scopeOf, type Scope } from "./scope";
 import { kindOf } from "./triage";
 
 /** Where the evidence does not say what the stacks hold now. */
@@ -306,9 +307,13 @@ export function standingActs(caps: Capabilities): { reads: boolean; commit: bool
   };
 }
 
-/** The commit's body: the model and the axis, nothing narrower, so every staged answer at or above its threshold goes; anyway where some were staged before the registry moved on, which the confirm says. */
-export function commitStandingBody(s: Standing): Json {
-  return { model: String(s.model.id), axis: s.axis, ...(s.drifted > 0 ? { anyway: true } : {}) };
+/**
+ * The commit's body: the model and the axis, so every staged answer at or above its threshold goes; anyway where some
+ * were staged before the registry moved on, which the confirm says. Since the review round (2026-12-10) a run and a
+ * dataset narrow it where the page is narrowed to them.
+ */
+export function commitStandingBody(s: Standing, scope?: Scope): Json {
+  return { model: String(s.model.id), axis: s.axis, ...scopeOf(scope), ...(s.drifted > 0 ? { anyway: true } : {}) };
 }
 
 /** What a commit answered, with the re-sort: since UX round 5 a queued job (`state` queued with `job`), before that its words. */
@@ -337,15 +342,15 @@ export interface RestAnswer {
   left?: number;
 }
 
-/** The body of a campaign of the rest: the model, the axis, the name where given, and since UX round 5 how many and which first. */
-export function restBody(s: Standing, name: string, limit?: number, order?: RestOrder): Json {
-  return { model: String(s.model.id), axis: s.axis, ...(name.trim() ? { name: name.trim() } : {}), ...(limit !== undefined ? { limit } : {}), ...(order !== undefined ? { order } : {}) };
+/** The body of a campaign of the rest: the model, the axis, the name where given, since UX round 5 how many and which first, and since the review round the run and the dataset it is narrowed to. */
+export function restBody(s: Standing, name: string, limit?: number, order?: RestOrder, scope?: Scope): Json {
+  return { model: String(s.model.id), axis: s.axis, ...scopeOf(scope), ...(name.trim() ? { name: name.trim() } : {}), ...(limit !== undefined ? { limit } : {}), ...(order !== undefined ? { order } : {}) };
 }
 
 export const standingDoors = {
   list: () => door<Json>("GET", "/api/review/proposals").then((r) => (Array.isArray(r.proposals) ? r.proposals.map(standingOf).filter((s): s is Standing => s !== null) : [])),
-  commit: (s: Standing) => door<CommitAnswer>("POST", "/api/decisions/commit", commitStandingBody(s)),
-  campaign: (s: Standing, name: string, limit?: number, order?: RestOrder) => door<RestAnswer>("POST", "/api/review/proposals/campaign", restBody(s, name, limit, order)),
+  commit: (s: Standing, scope?: Scope) => door<CommitAnswer>("POST", "/api/decisions/commit", commitStandingBody(s, scope)),
+  campaign: (s: Standing, name: string, limit?: number, order?: RestOrder, scope?: Scope) => door<RestAnswer>("POST", "/api/review/proposals/campaign", restBody(s, name, limit, order, scope)),
 };
 
 const nf = (v: number) => v.toLocaleString("en-US");
