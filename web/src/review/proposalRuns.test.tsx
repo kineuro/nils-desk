@@ -44,6 +44,7 @@ import {
   type RunEntry,
 } from "./proposalRuns";
 import { ReviewPage } from "./ReviewPage";
+import { RunCards } from "./ProposalRuns";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -372,6 +373,17 @@ describe("the Proposals page, a card per run", () => {
     const reads = e.of("GET", "/api/review/proposals/scans");
     expect(reads.length).toBeGreaterThan(0);
     expect(reads.every((c) => c.query.get("dataset") === "study-a")).toBe(true);
+  });
+
+  it("draws a run's counts as last read: a card drawn before the page's read answers takes the new counts when it does", () => {
+    const draw = (r: RunEntry) => act(() => root.render(<RunCards runs={[r]} dataset={null} acts={{ review: true, commit: true, accept: false }} onCommit={() => {}} onAccept={() => {}} />));
+    const counts = () => [...host.querySelectorAll(".run-axis-counts")].map((c) => c.textContent);
+    draw(runOf(run(222))!);
+    expect(counts()).toEqual(["16 unsure · 3 sure", "4 unsure · 2 in a campaign"]);
+    // the same run, its sure answers committed and most of its unsure ones accepted: the card says what is left
+    draw(runOf(run(222, { axes: [{ axis: "body_part", model: MODEL, threshold: 0.9, staged: 0, below: 1, asked: 0 }], staged: 0, below: 1, asked: 0 }))!);
+    expect(counts()).toEqual(["1 unsure"]);
+    expect(card(222).querySelector("button")).toBeNull();
   });
 
   it("is the page it was on an engine that lists no runs", async () => {

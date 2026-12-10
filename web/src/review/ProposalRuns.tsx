@@ -88,7 +88,8 @@ export function RunCards({ runs, dataset, acts, onCommit, onAccept }: { runs: Ru
 /** One run: what ran over what, when, and a line per axis. Under a dataset, a run over others too is counted again within it. */
 export function RunCard({ r, dataset, acts, onCommit, onAccept }: { r: RunEntry; dataset: string | null; acts: RunActs; onCommit: (s: Standing, scope: Scope) => void; onAccept: (s: Standing, scope: Scope, p: Preview, sure: number) => void }) {
   const whole = countsWhole(r, dataset);
-  const [within, setWithin] = useState<{ axes: RunAxis[] | null; failed: string | null; since: number }>(() => ({ axes: whole ? r.axes : null, failed: null, since: Date.now() }));
+  // a run over this dataset alone is counted by the run itself, always as last read; one over others too is read within it
+  const [within, setWithin] = useState<{ axes: RunAxis[] | null; failed: string | null; since: number }>(() => ({ axes: null, failed: null, since: Date.now() }));
   useEffect(() => {
     if (whole) return;
     let alive = true;
@@ -102,7 +103,9 @@ export function RunCard({ r, dataset, acts, onCommit, onAccept }: { r: RunEntry;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one read per run and dataset
   }, [r.run, dataset, whole]);
   const scope: Scope = { run: r.run, ...(dataset ? { dataset } : {}) };
-  const axes = within.axes ? axesShown(within.axes) : [];
+  const counted = whole ? r.axes : within.axes;
+  const failed = whole ? null : within.failed;
+  const axes = counted ? axesShown(counted) : [];
   const when = runWhen(r.started);
   return (
     <article className="panel card run-card" aria-label={`Run ${r.run}`} data-run={r.run}>
@@ -111,9 +114,9 @@ export function RunCard({ r, dataset, acts, onCommit, onAccept }: { r: RunEntry;
         {when && <span className="meta run-when">{when}</span>}
       </div>
       <span className="meta path run-sub">{runSub(r)}</span>
-      {within.failed && <p className="warn">{within.failed}</p>}
-      {!within.axes && !within.failed && <Wait phase="counting the run in the dataset" since={within.since} size="line" />}
-      {within.axes && axes.length === 0 && <p className="meta">Nothing waits{dataset ? ` in ${dataset}` : ""}.</p>}
+      {failed && <p className="warn">{failed}</p>}
+      {!counted && !failed && <Wait phase="counting the run in the dataset" since={within.since} size="line" />}
+      {counted && axes.length === 0 && <p className="meta">Nothing waits{dataset ? ` in ${dataset}` : ""}.</p>}
       {axes.length > 0 && (
         <div className="run-axes">
           {axes.map((a) => {
