@@ -99,6 +99,8 @@ a.dp-view:hover { background: var(--n-bg-hover); }
 /* a phrase of a line that wraps whole, never mid-way */
 .dp-phrase { white-space: nowrap; }
 .dp-step-run > a { font-size: var(--n-text-size-small); }
+/* review round (2026-12-10): a model step's answers that wait in Proposals, a short link of its own above the Run row */
+.dp-step-waits { font-size: var(--n-text-size-small); }
 .dp-step-run > button + a { margin-left: 0.5rem; }
 .dp-step.failed .node { border-color: var(--n-caution-fg); }
 .dp-step.failed .dp-step-what { color: var(--n-caution-fg); }

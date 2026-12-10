@@ -8,6 +8,8 @@
 // button that opens and closes it. Body part and post-contrast carry their Run
 // (record 56), held with its reason behind a "?" where the engine would refuse it;
 // main scans their Run, a link to their page and a line of help (2026-10-11).
+// A model step whose answers wait for a person in Review / Proposals says how
+// many, as a link of its own above the Run row (review round, 2026-12-10).
 
 import type React from "react";
 import { Hint } from "../ui/Hint";
@@ -41,6 +43,12 @@ export interface StepMore {
   help: string;
 }
 
+/** A model step's answers that wait for a person elsewhere: how many, as a link there (`16 wait in Proposals`). */
+export interface StepWaits {
+  label: string;
+  href: string;
+}
+
 export function StepRail({
   steps,
   now,
@@ -48,6 +56,7 @@ export function StepRail({
   pick,
   run,
   more,
+  waits,
 }: {
   steps: SummaryStep[];
   now: number;
@@ -55,6 +64,7 @@ export function StepRail({
   pick?: StepPick | null;
   run?: Partial<Record<StepName, StepRunOffer>>;
   more?: Partial<Record<StepName, StepMore>>;
+  waits?: Partial<Record<StepName, StepWaits>>;
 }) {
   const at = new Date(now);
   return (
@@ -66,6 +76,7 @@ export function StepRail({
         const picked = pick?.step === st.step ? pick : null;
         const offer = run?.[st.step];
         const also = more?.[st.step];
+        const wait = waits?.[st.step];
         const hint = offer?.why ?? (offer || also?.link ? also?.help : null) ?? null;
         const cls = ["dp-step", st.state, said?.next ? "next" : null, picked?.open ? "open" : null].filter(Boolean).join(" ");
         return (
@@ -83,6 +94,11 @@ export function StepRail({
             )}
             <span className="dp-step-what">{w.what}</span>
             <span className={w.now || said?.next ? "dp-step-when now" : "dp-step-when"}>{w.when || " "}</span>
+            {wait && (
+              <a className="dp-step-waits" href={wait.href}>
+                {wait.label}
+              </a>
+            )}
             {(offer || also?.link) && (
               <span className="dp-step-run">
                 {offer && (

@@ -1606,3 +1606,38 @@ describe("a dataset whose newest digests come as null (the Add crash, 2026-12-10
     expect([...d.querySelectorAll<HTMLButtonElement>(".dp-acts button.button")].filter((b) => !b.classList.contains("secondary")).map((b) => [b.textContent, b.disabled])).toEqual([["Counting", true]]);
   });
 });
+
+describe("a dataset's answers that wait in Proposals (review round, 2026-12-10)", () => {
+  const PROPOSALS = "/api/review/proposals";
+  const isProposals = (c: Call) => c.method === "GET" && new URL(c.url, "http://x").pathname === PROPOSALS;
+  const standing = (axis: string, staged: number, below: number) => ({ model: { id: 12, name: "bodypart-fusion", version: "r7" }, label: "bodypart-fusion@r7", axis, threshold: 0.9, staged: { groups: 1, stacks: staged }, held: { groups: 0, stacks: 0 }, commit: { groups: 1, stacks: staged }, drifted: 0, below: { groups: 2, stacks: below }, asked: { groups: 0, stacks: 0 }, campaigns: [], name: `bodypart-fusion-${axis}-unsure` });
+  /** The door narrowed to the dataset asked, as the engine of the review round answers it; an older one says no filter. */
+  const answer = (c: Call, narrowed = true) => {
+    const dataset = new URL(c.url, "http://x").searchParams.get("dataset");
+    return { status: 200, body: { count: 2, proposals: [standing("body_part", 3, 13), standing("body_region", 0, 10)], ...(narrowed ? { filter: { run: null, dataset }, by_run: [], by_dataset: [] } : {}) } };
+  };
+  const stepNamed = (title: string) => [...host.querySelectorAll<HTMLElement>(".dp-detail .dp-step")].find((x) => x.querySelector(".dp-step-title")?.textContent === title)!;
+
+  it("says on the body-part step how many of its scans wait there, with the way to them on Review, read once the page is drawn", async () => {
+    const e = await page({ doors: [...DOORS, "GET /api/review/proposals"], route: (c) => (isProposals(c) ? answer(c) : undefined) });
+    expect(e.calls.filter(isProposals).map((c) => new URL(c.url, "http://x").search)).toEqual(["?dataset=study-big"]);
+    const link = stepNamed("Body part").querySelector<HTMLAnchorElement>("a.dp-step-waits")!;
+    expect([link.textContent, link.getAttribute("href")]).toEqual(["16 wait in Proposals", "#review/proposals?dataset=study-big"]);
+    // a line of its own: the Run row as it was
+    expect(stepNamed("Body part").querySelector(".dp-step-run a")).toBeNull();
+    // post-contrast proposed nothing here, and main scans keep their own link
+    expect(stepNamed("Post-contrast").querySelector("a.dp-step-waits")).toBeNull();
+    expect(stepNamed("Main scans").querySelector(".dp-step-run a")?.getAttribute("href")).toBe("#review/picks?dataset=study-big");
+  });
+
+  it("says nothing from an engine that answers every dataset's rows, and reads nothing for a person who may not see review", async () => {
+    const older = await page({ doors: [...DOORS, "GET /api/review/proposals"], route: (c) => (isProposals(c) ? answer(c, false) : undefined) });
+    expect(older.calls.filter(isProposals)).toHaveLength(1);
+    expect(stepNamed("Body part").querySelector("a.dp-step-waits")).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(host);
+    const blind = await page({ grants: GRANTS.filter((g) => !g.startsWith("review:")), doors: [...DOORS, "GET /api/review/proposals"], route: (c) => (isProposals(c) ? answer(c) : undefined) });
+    expect(blind.calls.filter(isProposals)).toHaveLength(0);
+    expect(stepNamed("Body part").querySelector("a.dp-step-waits")).toBeNull();
+  });
+});

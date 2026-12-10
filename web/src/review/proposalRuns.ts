@@ -434,6 +434,26 @@ export function atOrAboveLine(a: AtOrAboveSent, job: JobLike | null, resort: Job
   return parts.join(" · ");
 }
 
+// ------------------------------------------------------------ a dataset's model steps on Data
+
+/** The axes each model step of a dataset proposes on: the body part with its coarse region, and post-contrast. */
+export const STEP_AXES = { body_part: ["body_part", "body_region"], post_contrast: ["post_contrast"] } as const;
+
+/**
+ * How many of a dataset's scans wait in Proposals for each model step: its sure answers to commit and its unsure
+ * ones to read, the most any of the step's axes holds (a scan's body part and region are one answer to a person).
+ * Nothing from an engine that did not narrow its answer to the dataset: its rows are every dataset's.
+ */
+export function waitingByStep(doc: ProposalsDoc, dataset: string): Partial<Record<keyof typeof STEP_AXES, number>> {
+  if (doc.filter?.dataset !== dataset) return {};
+  const out: Partial<Record<keyof typeof STEP_AXES, number>> = {};
+  for (const [step, axes] of Object.entries(STEP_AXES) as [keyof typeof STEP_AXES, readonly string[]][]) {
+    const most = Math.max(0, ...axes.map((axis) => doc.rows.filter((s) => s.axis === axis).reduce((t, s) => t + s.staged.stacks + s.below.stacks, 0)));
+    if (most > 0) out[step] = most;
+  }
+  return out;
+}
+
 // ------------------------------------------------------------ the door
 
 export const proposalsDoors = {

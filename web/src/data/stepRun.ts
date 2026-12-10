@@ -18,8 +18,10 @@ import { door as served } from "../deployment";
 import { may, sees } from "../grants";
 import { href, narrow } from "../routes";
 import { mayMainScans } from "../review/mainScans";
+import { standingActs } from "../review/modelFamily";
+import { proposalsHref } from "../review/scope";
 import { mayPick } from "./pickRun";
-import type { StepMore, StepRunOffer } from "./StepRail";
+import type { StepMore, StepRunOffer, StepWaits } from "./StepRail";
 import { OPERATIONS, type Operation, type StepName, type SummaryStep } from "./summary";
 
 /** The doors that start a step's run, a dataset's, a cohort's and a saved selection's (engine, 2026-11-06). */
@@ -193,6 +195,24 @@ export function pickControl(caps: Capabilities, st: SummaryStep | null, scans: n
 export function pickOffer(caps: Capabilities, st: SummaryStep | null, scans: number, held: boolean, onRun: () => void): StepRunOffer | null {
   const c = pickControl(caps, st, scans);
   return c ? { ...c, disabled: c.disabled || held, onRun } : null;
+}
+
+/** Whether the dataset's page reads how many of its scans wait in Proposals: a person who may see review, an engine that counts them. */
+export function readsWaiting(caps: Capabilities): boolean {
+  return standingActs(caps).reads;
+}
+
+/**
+ * A model step's link to the dataset's answers that wait in Proposals (review round, 2026-12-10), where any do: its
+ * sure answers to commit and its unsure ones to look at, `16 wait in Proposals`, opening Review / Proposals on the
+ * dataset (#review/proposals?dataset=study-a).
+ */
+export function proposalsWaits(waiting: Partial<Record<StepName, number>>, dataset: string): Partial<Record<StepName, StepWaits>> {
+  const out: Partial<Record<StepName, StepWaits>> = {};
+  for (const [step, count] of Object.entries(waiting) as [StepName, number][]) {
+    if (count > 0) out[step] = { label: `${count.toLocaleString("en-US")} ${count === 1 ? "waits" : "wait"} in Proposals`, href: proposalsHref(dataset) };
+  }
+  return out;
 }
 
 /** Main scans' link to the dataset's Main scans page, where the person may read it, and its help. */
