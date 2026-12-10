@@ -10,7 +10,9 @@
 // IDs one row each, and under ?norule the same dataset declared with no rule,
 // whose step asks what PatientID holds; body part, post-contrast and main scans carry their
 // Run, the post-contrast one held with the engine's reason, main scans' with
-// the way to their page. Every name and number here is made up.
+// the way to their page. Body part and post-contrast say how many of the big
+// dataset's scans wait in Review / Proposals, from the proposals door narrowed
+// to it (review round, 2026-12-10). Every name and number here is made up.
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -45,6 +47,8 @@ const DOORS = [
   "POST /api/linkage/held/code",
   "POST /api/linkage/held/reveal",
   "POST /api/picks/run",
+  // review round (2026-12-10): how many of a dataset's scans wait in Proposals
+  "GET /api/review/proposals",
 ];
 /** ?progress (ux-progress, 2026-11-06): the big dataset's and the cohort's body part running in part 4 of 23 with its container's own count, and post-contrast failed at its memory cap, each said under the rail with the way to its run. */
 const PROGRESS = new URLSearchParams(location.search).has("progress");
@@ -366,6 +370,13 @@ window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     if (dataset === "study-big") return json(200, { count: JOBS.length, jobs: JOBS });
     if (dataset) return json(200, { count: 0, jobs: [] });
     return json(200, { count: 1, jobs: url.searchParams.get("all") ? [] : [JOBS[0]] });
+  }
+  // the big dataset's body part answers waiting, sure and unsure, and a few post-contrast ones; none elsewhere
+  if (path === "/api/review/proposals") {
+    const dataset = url.searchParams.get("dataset");
+    const row = (axis: string, staged: number, below: number) => ({ model: { id: 12, name: axis === "post_contrast" ? "postcontrast-t1" : "bodypart-cascade", version: "r7" }, label: "bodypart-cascade@r7", axis, threshold: 0.9, staged: { groups: 1, stacks: staged }, held: { groups: 0, stacks: 0 }, commit: { groups: 1, stacks: staged }, drifted: 0, below: { groups: 3, stacks: below }, asked: { groups: 0, stacks: 0 }, campaigns: [], name: `${axis}-unsure` });
+    const rows = dataset === "study-big" ? [row("body_part", 40, 1168), row("body_region", 0, 300), row("post_contrast", 0, 12)] : [];
+    return json(200, { count: rows.length, proposals: rows, filter: { run: null, dataset }, by_run: [], by_dataset: [] });
   }
   if (path === "/api/picks/summary") {
     if (url.searchParams.get("cohort")) return json(200, { cohort: "ms-followup", subjects: 58, roles: { t1w: { picked: 90, clear: 80, tied: 0, borders: {}, review_items: 4, subjects: 56 }, flair: { picked: 80, clear: 78, tied: 0, borders: {}, review_items: 0, subjects: 51 }, t2w: { picked: 70, clear: 70, tied: 0, borders: {}, review_items: 0, subjects: 49 } } });
