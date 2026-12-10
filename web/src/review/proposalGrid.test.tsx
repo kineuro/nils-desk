@@ -75,6 +75,10 @@ import {
   tileTitle,
   toggleApart,
   writes,
+  backHref,
+  proposalsHref,
+  scopePhrase,
+  scopeWords,
 } from "./proposalGrid";
 import { accepted, type AcceptSent, bandJob, bandQueued, type BandSentBody, bandWrites, gpage, LEGAL, MODEL } from "./proposalGrid.fixture";
 import { WorkBody } from "./WorkPage";
@@ -155,6 +159,27 @@ describe("the filter", () => {
     expect(gridHref(12, "body_part")).toBe("#review/proposals/12/body_part");
     expect(gridHref("12", "body_part", { value: "neck", min: 0.6, max: 0.9, size: 250 })).toBe("#review/proposals/12/body_part?value=neck&min=0.6&max=0.9&size=250");
     expect(gridHref(12, "body_part", { size: 500 })).toBe("#review/proposals/12/body_part");
+  });
+
+  it("takes a run and a dataset from the address, keeps them in its links, and sends them to every door (review round, 2026-12-10)", () => {
+    const f = filterOf({ run: "222", dataset: "study-a", value: "neck", size: "250" });
+    expect(f).toEqual({ value: "neck", min: null, max: null, size: 250, run: 222, dataset: "study-a" });
+    // a run that is no whole number, an empty dataset: every run, every dataset
+    expect(filterOf({ run: "2x", dataset: "" })).toEqual({ value: null, min: null, max: null, size: 500 });
+    expect(gridHref(12, "body_part", f)).toBe("#review/proposals/12/body_part?run=222&dataset=study-a&value=neck&size=250");
+    expect(gridHref(12, "body_part", { run: 222 })).toBe("#review/proposals/12/body_part?run=222");
+    expect(gridHref(12, "body_part", { ...f, run: null })).toBe("#review/proposals/12/body_part?dataset=study-a&value=neck&size=250");
+    // the way back: the Proposals page, still on the dataset; Review where nothing narrows the grid
+    expect([backHref(f), backHref({ run: 222 }), backHref(filterOf(undefined))]).toEqual(["#review/proposals?dataset=study-a", "#review/proposals", "#review"]);
+    expect(proposalsHref("study a")).toBe("#review/proposals?dataset=study%20a");
+    expect([scopeWords(f), scopeWords({ run: 222 }), scopeWords({ dataset: "study-a" }), scopeWords({})]).toEqual(["run 222 in study-a", "run 222", "study-a", ""]);
+    expect([scopePhrase(f), scopePhrase({ run: 222 }), scopePhrase({ dataset: "study-a" }), scopePhrase(undefined)]).toEqual(["from run 222 in study-a", "from run 222", "in study-a", ""]);
+    // the bodies carry them as the doors take them
+    const s = toggleApart(gridOf(page), 1003);
+    expect(acceptBody(s, { ...f, max: 0.9 })).toMatchObject({ model: "12", axis: "body_part", value: "neck", max: 0.9, run: 222, dataset: "study-a", except: [1003] });
+    expect(bandBody(s, { ...f, max: 0.9 })).toEqual({ model: "12", axis: "body_part", value: "neck", max: 0.9, run: 222, dataset: "study-a", count: 41212, except: [1003] });
+    expect(acceptBody(s, { ...f, run: null, dataset: null })).not.toHaveProperty("run");
+    expect(bandConfirmWords(s, { ...f, max: 0.9 })).toBe("41,212 scans from run 222 in study-a get body part = neck, what the model proposed below 0.90, in your name, without a look at each picture. 1 set apart on this page stays a proposal. Every page shows it once they are sorted again.");
   });
 
   it("opens on the value with the most scans over the whole band below the threshold, unless the address says", () => {
@@ -636,6 +661,45 @@ describe("the page", () => {
     await settle();
     expect(host.querySelector(".qgrid-said")?.textContent).toMatch(/^Accepted 247 as neck and corrected 1 \(1 brain\) in your name · 1 set apart stays a proposal · 1 keeps a person's decision · 1 question closed · .* sorted again$/u);
     expect(host.querySelectorAll(".pg-tile.corrected")).toHaveLength(0);
+  });
+
+  it("keeps a run and a dataset from the address: every read, accept and band takes them, the head shows each with its clear, and the way back keeps the dataset (review round, 2026-12-10)", async () => {
+    location.hash = "#review/proposals/12/body_part?run=222&dataset=study-a&size=250";
+    await act(async () => root.render(<ProposalGrid caps={caps} model="12" axis="body_part" query={{ run: "222", dataset: "study-a", size: "250" }} />));
+    await settle();
+    await settle();
+    expect(calls[0].url).toBe("/api/review/proposals/scans?model=12&axis=body_part&run=222&dataset=study-a&page=1&size=1");
+    expect(calls[1].url).toBe("/api/review/proposals/scans?model=12&axis=body_part&run=222&dataset=study-a&value=neck&page=1&size=250");
+    // the scope in the head: each part a tag with its clear, the rest of the filter kept
+    const scope = host.querySelector(".qgrid-head .pg-scope")!;
+    expect([...scope.querySelectorAll(".tag")].map((t) => t.textContent)).toEqual(["run 222", "study-a"]);
+    expect([...scope.querySelectorAll("a.icon-button")].map((a) => [a.getAttribute("aria-label"), a.getAttribute("href")])).toEqual([
+      ["Every run, not only run 222", "#review/proposals/12/body_part?dataset=study-a&value=neck&size=250"],
+      ["Every dataset, not only study-a", "#review/proposals/12/body_part?run=222&value=neck&size=250"],
+    ]);
+    expect(host.querySelector(".qgrid-head .eyebrow a")?.getAttribute("href")).toBe("#review/proposals?dataset=study-a");
+    // a value chosen keeps the scope in the address and in the read
+    await click([...host.querySelectorAll(".pg-values .opt")].find((b) => b.textContent?.startsWith("brain"))!);
+    await settle();
+    expect(location.hash).toBe("#review/proposals/12/body_part?run=222&dataset=study-a&value=brain&size=250");
+    expect(calls.at(-1)?.url).toBe("/api/review/proposals/scans?model=12&axis=body_part&run=222&dataset=study-a&value=brain&page=1&size=250");
+    // the page accept sends it
+    await press("Enter");
+    await settle();
+    await settle();
+    expect(calls.find((c) => c.method === "POST" && c.url === "/api/review/proposals/accept")?.body).toMatchObject({ value: "brain", run: 222, dataset: "study-a" });
+    // the band's confirm says it, and the band door takes it
+    await click([...host.querySelectorAll(".pg-values .opt")].find((b) => b.textContent?.startsWith("neck"))!);
+    await settle();
+    await click(host.querySelector(".pg-band-accept")!);
+    expect(document.querySelector("dialog .lede")?.textContent).toMatch(/^41,212 scans from run 222 in study-a get body part = neck, /u);
+    await click([...document.querySelectorAll("dialog button")].find((b) => b.textContent === "Accept all 41,212")!);
+    await settle();
+    expect(banded[0]).toMatchObject({ value: "neck", run: 222, dataset: "study-a", count: 41212 });
+    // Escape goes back to the Proposals page, still on the dataset
+    await settle();
+    await press("Escape");
+    expect(location.hash).toBe("#review/proposals?dataset=study-a");
   });
 
   it("writes corrections alone: the button is live where every other scan is set apart, says what it writes, and sends them (review round, 2026-12-10)", async () => {

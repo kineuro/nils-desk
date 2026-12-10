@@ -262,6 +262,53 @@ export interface Filter {
   min: number | null;
   max: number | null;
   size: number;
+  /**
+   * Review round (2026-12-10): one pipeline run's proposals and one dataset's scans, from the address; absent or null
+   * for every run and every dataset. Every door the page calls takes them, and every link the page draws keeps them.
+   */
+  run?: number | null;
+  dataset?: string | null;
+}
+
+/** The run and the dataset a filter narrows to, the part that is not the page's own value, band and size. */
+export interface Scope {
+  run?: number | null;
+  dataset?: string | null;
+}
+
+/** Whether a filter names a run or a dataset. */
+export function scoped(f: Scope | undefined): boolean {
+  return (f?.run ?? null) !== null || !!f?.dataset;
+}
+
+/** A run and a dataset in words: `run 222`, `study-a`, `run 222 in study-a`; empty for neither. */
+export function scopeWords(f: Scope | undefined): string {
+  const run = f?.run ?? null;
+  const dataset = f?.dataset || null;
+  if (run !== null && dataset) return `run ${run} in ${dataset}`;
+  if (run !== null) return `run ${run}`;
+  return dataset ?? "";
+}
+
+/** The run and the dataset as the doors take them: in a query or a body, each only where it is named. */
+export function scopeOf(f: Scope | undefined): { run?: number; dataset?: string } {
+  return { ...((f?.run ?? null) !== null ? { run: f!.run as number } : {}), ...(f?.dataset ? { dataset: f.dataset } : {}) };
+}
+
+/** A run and a dataset as the tail of a sentence: `from run 222`, `in study-a`, `from run 222 in study-a`; empty for neither. */
+export function scopePhrase(f: Scope | undefined): string {
+  if (!scoped(f)) return "";
+  return `${(f?.run ?? null) !== null ? "from" : "in"} ${scopeWords(f)}`;
+}
+
+/** The Proposals page, still narrowed to the dataset where one is chosen: `#review/proposals?dataset=study-a`. */
+export function proposalsHref(dataset?: string | null): string {
+  return narrow(href("review", "proposals"), { dataset: dataset || undefined });
+}
+
+/** Where the grid's way back goes: the Proposals page it came from where a run or a dataset narrows it, else Review. */
+export function backHref(f: Scope | undefined): string {
+  return scoped(f) ? proposalsHref(f?.dataset) : href("review");
 }
 
 const prob = (v: string | undefined): number | null => {
@@ -270,14 +317,21 @@ const prob = (v: string | undefined): number | null => {
   return Number.isFinite(p) && p >= 0 && p <= 1 ? p : null;
 };
 
-/** The filter an address names; the size held to those offered. */
+/** A pipeline run's id in an address: a whole number, or nothing. */
+const whole = (v: string | undefined): number | null => (v !== undefined && /^\d+$/u.test(v) ? Number(v) : null);
+
+/** The filter an address names; the size held to those offered; a run and a dataset only where the address names them. */
 export function filterOf(query: Record<string, string> | undefined): Filter {
   const size = Number(query?.size);
+  const run = whole(query?.run);
+  const dataset = query?.dataset && query.dataset !== "" ? query.dataset : null;
   return {
     value: query?.value && query.value !== "" ? query.value : null,
     min: prob(query?.min),
     max: prob(query?.max),
     size: (SIZES as readonly number[]).includes(size) ? size : SIZE,
+    ...(run !== null ? { run } : {}),
+    ...(dataset !== null ? { dataset } : {}),
   };
 }
 
@@ -289,9 +343,11 @@ export function defaultFilter(page: Pick<GPage, "values">, given: Filter): Filte
   return { ...given, value: given.value ?? page.values[0]?.value ?? null };
 }
 
-/** The address of the grid, with the filter where it differs from the page's own defaults. */
+/** The address of the grid, with the filter where it differs from the page's own defaults; the run and the dataset first. */
 export function gridHref(model: number | string, axis: string, f?: Partial<Filter>): string {
   return narrow(href("review", "proposals", String(model), axis), {
+    run: f?.run ?? undefined,
+    dataset: f?.dataset || undefined,
     value: f?.value ?? undefined,
     min: f?.min ?? undefined,
     max: f?.max ?? undefined,
@@ -313,6 +369,9 @@ export interface AcceptBody extends Json {
   value: string;
   min?: number;
   max?: number;
+  /** The page's run and dataset, where its address names them (review round, 2026-12-10). */
+  run?: number;
+  dataset?: string;
   seen: number[];
   except: number[];
   /** Scans among `seen` that get the person's value instead of the model's; never in `except`. Left out when none. */
@@ -329,6 +388,8 @@ export interface BandBody extends Json {
   value: string;
   min?: number;
   max?: number;
+  run?: number;
+  dataset?: string;
   count: number;
   except: number[];
   corrections?: { stack: number; value: string }[];
@@ -337,7 +398,7 @@ export interface BandBody extends Json {
 
 export const grid = {
   /** One page of a model's proposals on an axis, narrowed by the filter. */
-  scans: (model: number | string, axis: string, f: Filter, page = 1, size = f.size) => door<Json>("GET", `/api/review/proposals/scans${q({ model, axis, value: f.value, min: f.min, max: f.max, page, size })}`).then(pageOf),
+  scans: (model: number | string, axis: string, f: Filter, page = 1, size = f.size) => door<Json>("GET", `/api/review/proposals/scans${q({ model, axis, ...scopeOf(f), value: f.value, min: f.min, max: f.max, page, size })}`).then(pageOf),
   accept: (body: AcceptBody) => door<Json>("POST", "/api/review/proposals/accept", body).then(acceptedOf),
   /** Every scan of the band, for the value, as a job the page follows. */
   acceptBand: (body: BandBody) => door<Json>("POST", "/api/review/proposals/accept-band", body).then(bandQueuedOf),
@@ -552,6 +613,7 @@ export function acceptBody(s: GridState, f: Filter): AcceptBody | null {
     value,
     ...(f.min !== null ? { min: f.min } : {}),
     ...(f.max !== null ? { max: f.max } : {}),
+    ...scopeOf(f),
     seen: s.page.scans.map((x) => x.stack),
     except: s.page.scans.filter((x) => x.stack in s.apart && !(x.stack in s.corrections)).map((x) => x.stack),
     ...(corrections.length > 0 ? { corrections } : {}),
@@ -714,7 +776,8 @@ export function bandConfirmWords(s: GridState, f: Filter): string {
   const value = s.page.value ?? f.value ?? "the value";
   const t = tally(s);
   const band = bandWords(f.min, f.max);
-  const head = `${nf(s.page.total)} scans get ${axisTitle(s.page.axis).toLowerCase()} = ${value}, what the model proposed${band ? ` ${band}` : ""}, in your name, without a look at each picture.`;
+  const scope = scopePhrase(f);
+  const head = `${nf(s.page.total)} scans${scope ? ` ${scope}` : ""} get ${axisTitle(s.page.axis).toLowerCase()} = ${value}, what the model proposed${band ? ` ${band}` : ""}, in your name, without a look at each picture.`;
   const middle = [t.apart > 0 ? `${nf(t.apart)} set apart on this page ${t.apart === 1 ? "stays a proposal" : "stay proposals"}` : null, t.corrected > 0 ? `${nf(t.corrected)} corrected ${t.corrected === 1 ? "gets its" : "get their"} value` : null].filter(Boolean).join("; ");
   return [head, middle ? `${middle}.` : null, "Every page shows it once they are sorted again."].filter(Boolean).join(" ");
 }
