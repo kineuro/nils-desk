@@ -17,7 +17,7 @@ import { askPeopleHref, asksPeople } from "./askPeople";
 import { CandidateList } from "./CandidateList";
 import { packRoles, refusalWords, review, type PackDoc } from "./client";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { modelGroups, standingActs, type CommitAnswer, type Standing } from "./modelFamily";
+import { modelGroups, MOVED_ON_WORDS, movedOn, standingActs, type CommitAnswer, type Standing } from "./modelFamily";
 import { ModelFamily } from "./ModelFamily";
 import { CommitStandingDialog, RestCampaignDialog, StandingCard } from "./ModelStanding";
 import { committedLine, followLine, resortOf, useFollowedJob, type Resort } from "./resort";
@@ -179,7 +179,7 @@ function ProposalStandings({ caps, acts, dataset, onChanged }: { caps: Capabilit
   const [load, again] = useRead(() => proposalsDoors.read(dataset ? { dataset } : undefined));
   const [committing, setCommitting] = useState<{ s: Standing; scope?: Scope } | null>(null);
   const [making, setMaking] = useState<{ s: Standing; scope?: Scope } | null>(null);
-  const [asking, setAsking] = useState<{ s: Standing; scope: Scope; p: Preview; sure: number } | null>(null);
+  const [asking, setAsking] = useState<{ s: Standing; scope: Scope; p: Preview; sure: number; anyway?: boolean } | null>(null);
   const [groups, setGroups] = useState(false);
   const [seen, setSeen] = useState(0);
   const moved = () => {
@@ -279,9 +279,9 @@ function ProposalStandings({ caps, acts, dataset, onChanged }: { caps: Capabilit
         <ConfirmDialog
           title={`Accept at or above ${xWords(asking.p.x)}`}
           words={atOrAboveConfirm(asking.s, asking.scope, asking.p, asking.sure)}
-          button={atOrAboveButton(asking.p, asking.sure)}
+          button={`${atOrAboveButton(asking.p, asking.sure)}${asking.anyway ? " anyway" : ""}`}
           busyWords="Accepting…"
-          go={() => acceptAtOrAbove(asking.s, asking.scope, asking.p, asking.sure)}
+          go={() => acceptAtOrAbove(asking.s, asking.scope, asking.p, asking.sure, asking.anyway)}
           onClose={() => setAsking(null)}
           onDone={(done) => {
             const a = asking;
@@ -293,6 +293,11 @@ function ProposalStandings({ caps, acts, dataset, onChanged }: { caps: Capabilit
             setSent({ s: a.s, scope: a.scope, preview: a.p, sure: a.sure, done });
           }}
           onRefused={(e) => {
+            // the sure ones were staged before the registry moved on: nothing was written, and the button commits them anyway
+            if (!asking.anyway && movedOn(e)) {
+              setAsking({ ...asking, anyway: true });
+              return MOVED_ON_WORDS;
+            }
             // the registry moved meanwhile (a decision, a campaign, another run): the page is read again, as the grid's band accept
             const r = refusedWords(e);
             if (!r.stale) return r.words;

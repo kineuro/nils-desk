@@ -6,7 +6,7 @@
 // hold now to the value the model proposes; commit by filter puts in force
 // the staged part one model, axis, from and to name, and nothing else.
 
-import { door, type Json } from "../ask/client";
+import { door, DoorError, type Json } from "../ask/client";
 import type { Capabilities } from "../capabilities";
 import { door as served } from "../deployment";
 import { may } from "../grants";
@@ -310,11 +310,24 @@ export function standingActs(caps: Capabilities): { reads: boolean; commit: bool
 /**
  * The commit's body: the model and the axis, so every staged answer at or above its threshold goes; anyway where some
  * were staged before the registry moved on, which the confirm says. Since the review round (2026-12-10) a run and a
- * dataset narrow it where the page is narrowed to them.
+ * dataset narrow it where the page is narrowed to them, and anyway is sent where the person chose it after the
+ * engine refused (a run's line knows no count of what drifted).
  */
-export function commitStandingBody(s: Standing, scope?: Scope): Json {
-  return { model: String(s.model.id), axis: s.axis, ...scopeOf(scope), ...(s.drifted > 0 ? { anyway: true } : {}) };
+export function commitStandingBody(s: Standing, scope?: Scope, anyway = false): Json {
+  return { model: String(s.model.id), axis: s.axis, ...scopeOf(scope), ...(s.drifted > 0 || anyway ? { anyway: true } : {}) };
 }
+
+/**
+ * Whether the engine refused a commit because the registry moved on since its answers were staged (`the registry
+ * moved on since decision(s) 7 were staged (epoch 19 now); look again, or commit --anyway`): the person may commit
+ * them anyway. An older run's answers meet it once a later run was read in.
+ */
+export function movedOn(e: unknown): boolean {
+  return e instanceof DoorError && e.status === 409 && typeof e.body.error === "string" && /moved on since/u.test(e.body.error);
+}
+
+/** What a confirm says of that refusal, in a person's words, beside its button turned to "anyway". */
+export const MOVED_ON_WORDS = "These were proposed before the data changed.";
 
 /** What a commit answered, with the re-sort: since UX round 5 a queued job (`state` queued with `job`), before that its words. */
 export interface CommitAnswer extends CommittedPart {
@@ -349,7 +362,7 @@ export function restBody(s: Standing, name: string, limit?: number, order?: Rest
 
 export const standingDoors = {
   list: () => door<Json>("GET", "/api/review/proposals").then((r) => (Array.isArray(r.proposals) ? r.proposals.map(standingOf).filter((s): s is Standing => s !== null) : [])),
-  commit: (s: Standing, scope?: Scope) => door<CommitAnswer>("POST", "/api/decisions/commit", commitStandingBody(s, scope)),
+  commit: (s: Standing, scope?: Scope, anyway = false) => door<CommitAnswer>("POST", "/api/decisions/commit", commitStandingBody(s, scope, anyway)),
   campaign: (s: Standing, name: string, limit?: number, order?: RestOrder, scope?: Scope) => door<RestAnswer>("POST", "/api/review/proposals/campaign", restBody(s, name, limit, order, scope)),
 };
 

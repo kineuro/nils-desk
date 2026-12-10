@@ -342,8 +342,8 @@ export interface AtOrAboveDone {
  * accept with no value where anything unsure is at or above X. A refusal of the commit is the confirm's (nothing was
  * written); a refusal of the band after the commit went is said beside what the commit did.
  */
-export async function acceptAtOrAbove(s: Standing, scope: Scope, p: Preview, sure: number): Promise<AtOrAboveDone> {
-  const committed = sure > 0 ? await standingDoors.commit(s, scope) : null;
+export async function acceptAtOrAbove(s: Standing, scope: Scope, p: Preview, sure: number, anyway = false): Promise<AtOrAboveDone> {
+  const committed = sure > 0 ? await standingDoors.commit(s, scope, anyway) : null;
   if (p.total === 0) return { committed, queued: null, refused: null };
   try {
     return { committed, queued: await atOrAboveDoors.band(atOrAboveBody(s, scope, p)), refused: null };

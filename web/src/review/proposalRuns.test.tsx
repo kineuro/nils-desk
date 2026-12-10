@@ -346,6 +346,31 @@ describe("the Proposals page, a card per run", () => {
     expect(e.of("GET", "/api/review/proposals").length).toBeGreaterThan(1);
   });
 
+  it("commits an older run's sure answers anyway once the engine says the data changed since they were proposed", async () => {
+    const MOVED = { status: 409, body: { error: "the registry moved on since decision(s) 7 were staged (epoch 19 now); look again, or commit --anyway" } };
+    const e = engine({
+      more: (c) => {
+        if (c.method === "POST" && c.path === "/api/decisions/commit") return c.body && (c.body as { anyway?: boolean }).anyway ? { status: 200, body: { committed: [7], items: 1, left: 0, split: [], resort: null } } : MOVED;
+        return undefined;
+      },
+    });
+    await open();
+    press("Commit 3", line(card(221), "body_part"));
+    press("Commit 3", dialog()!);
+    await settle(8);
+    // nothing was written: the confirm says why in a person's words, and its button commits them anyway
+    expect(dialog()?.querySelector(".warn")?.textContent).toBe("These were proposed before the data changed.");
+    expect(button(dialog()!, "Commit anyway")?.disabled).toBe(false);
+    press("Commit anyway", dialog()!);
+    await settle(8);
+    expect(e.of("POST", "/api/decisions/commit").map((c) => c.body)).toEqual([
+      { model: "12", axis: "body_part", run: 221 },
+      { model: "12", axis: "body_part", run: 221, anyway: true },
+    ]);
+    expect(dialog()).toBeNull();
+    expect(said()).toMatch(/^Committed 3 body part answers/u);
+  });
+
   it("narrows the whole page to a dataset chosen in the address, and every door it calls takes it", async () => {
     const e = engine({
       more: (c) => (c.method === "POST" && c.path === "/api/decisions/commit" ? { status: 200, body: { committed: [1], items: 1, left: 0, split: [], resort: null } } : undefined),
@@ -472,6 +497,36 @@ describe("accept at or above X on a run's line", () => {
     // followed as the band accept is: the job, then its re-sort, and the page read again
     expect(said()).toBe("Committed 3 body part answers · accepted 15 more in your name (7 neck, 6 brain-neck, 2 spine) · 15 of 15 sorted again");
     expect(line(card(222), "body_part").querySelector(".run-axis-counts")?.textContent).toBe("1 unsure");
+  });
+
+  it("commits the sure ones anyway, then accepts the band, once the engine says the data changed since they were proposed", async () => {
+    const e = engine({
+      more: (c) => {
+        if (c.method === "POST" && c.path === "/api/decisions/commit")
+          return (c.body as { anyway?: boolean }).anyway ? { status: 200, body: { committed: [1], items: 1, left: 0, split: [], resort: null } } : { status: 409, body: { error: "the registry moved on since decision(s) 1 were staged (epoch 19 now); look again, or commit --anyway" } };
+        if (c.method === "POST" && c.path === "/api/review/proposals/accept-band") return { status: 202, body: { job: 812, stacks: 15 } };
+        if (c.method === "GET" && c.path === "/api/jobs/812") return { status: 200, body: { id: 812, kind: "accept", name: "accept", state: "running", progress: { done: 4, of: 15 }, error: null, result: null } };
+        return undefined;
+      },
+    });
+    await open();
+    const above = line(card(222), "body_part").querySelector<HTMLElement>(".pr-above")!;
+    type(above.querySelector("input")!, "0.8");
+    await pause();
+    act(() => button(above, "Accept at or above")!.click());
+    press("Accept 15", dialog()!);
+    await settle(8);
+    // the commit was refused and nothing went: no band accept yet, the confirm open with its button turned
+    expect(e.of("POST", "/api/review/proposals/accept-band")).toHaveLength(0);
+    expect(dialog()?.querySelector(".warn")?.textContent).toBe("These were proposed before the data changed.");
+    press("Accept 15 anyway", dialog()!);
+    await settle(8);
+    expect(e.of("POST", "/api/decisions/commit").map((c) => c.body)).toEqual([
+      { model: "12", axis: "body_part", run: 222 },
+      { model: "12", axis: "body_part", run: 222, anyway: true },
+    ]);
+    expect(e.of("POST", "/api/review/proposals/accept-band").map((c) => c.body)).toEqual([{ model: "12", axis: "body_part", run: 222, min: 0.8, count: 15, except: [] }]);
+    expect(said()).toBe("Committed 3 body part answers · accepting 15 more in your name · 4 of 15 accepted (job 812)");
   });
 
   it("accepts the band alone where nothing is sure, and says a refusal in the confirm where nothing was written", async () => {

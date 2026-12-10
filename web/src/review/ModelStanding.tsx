@@ -17,7 +17,7 @@ import { href } from "../routes";
 import { Dialog } from "../ui/Dialog";
 import { refusalWords } from "./client";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { campaignWords, commitWords, REST_LIMIT, REST_ORDERS, standingDoors, thresholdWords, type CommitAnswer, type RestOrder, type Standing } from "./modelFamily";
+import { campaignWords, commitWords, MOVED_ON_WORDS, movedOn, REST_LIMIT, REST_ORDERS, standingDoors, thresholdWords, type CommitAnswer, type RestOrder, type Standing } from "./modelFamily";
 import { estimateWords } from "./resort";
 import { scopePhrase, type Scope } from "./scope";
 import { axisTitle, modelInWords, modelSub, modelWords } from "./work";
@@ -88,7 +88,14 @@ export function confirmWords(s: Standing, scope?: Scope): string {
 
 /** The confirm of a commit: one paragraph, Commit, Cancel (ConfirmDialog). The button goes quiet while the call is out; the dialog closes on the answer. */
 export function CommitStandingDialog({ s, scope, onClose, onDone }: { s: Standing; scope?: Scope; onClose: () => void; onDone: (answer: CommitAnswer) => void }) {
-  return <ConfirmDialog title="Commit at or above the threshold" words={confirmWords(s, scope)} button={`Commit ${n(s.commit.stacks)}`} busyWords="Committing…" go={() => standingDoors.commit(s, scope)} onClose={onClose} onDone={onDone} />;
+  // review round (2026-12-10): answers staged before the registry moved on are refused; the confirm says so and its button commits them anyway
+  const [anyway, setAnyway] = useState(false);
+  const refused = (e: unknown) => {
+    if (anyway || !movedOn(e)) return refusalWords(e);
+    setAnyway(true);
+    return MOVED_ON_WORDS;
+  };
+  return <ConfirmDialog title="Commit at or above the threshold" words={confirmWords(s, scope)} button={anyway ? "Commit anyway" : `Commit ${n(s.commit.stacks)}`} busyWords="Committing…" go={() => standingDoors.commit(s, scope, anyway)} onClose={onClose} onDone={onDone} onRefused={refused} />;
 }
 
 /** The choices of how many: the default cap, and the whole lot where it is more. */

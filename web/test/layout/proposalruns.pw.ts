@@ -7,8 +7,9 @@
 // run over others too is counted again within it; the accept at or above
 // takes its number, previews what it would write as value tags, its confirm
 // fits the screen, and the commit then the band go with a line that follows
-// both jobs; the grid opened from a run keeps the run and the dataset as
-// keys it can clear; nothing scrolls sideways. SHOTS=<dir> keeps a
+// both jobs; an older run's commit refused once the data changed offers
+// Commit anyway in a confirm that fits; the grid opened from a run keeps the
+// run and the dataset as keys it can clear; nothing scrolls sideways. SHOTS=<dir> keeps a
 // screenshot of each.
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -103,6 +104,28 @@ for (const vp of VIEWPORTS) {
       await scope.getByRole("link", { name: "Every run, not only run 40" }).click();
       await expect(page).toHaveURL(/#review\/proposals\/12\/body_part\?dataset=study-b&value=neck$/u);
       await expect(page.getByRole("group", { name: "Narrowed to" }).locator(".tag")).toHaveText(["study-b"]);
+    });
+
+    test("an older run's commit refused once the data changed offers Commit anyway, its confirm inside the screen", async ({ page }) => {
+      await page.goto("/proposalruns.html#review/proposals");
+      await page.locator('.run-card[data-run="40"] .run-axis[data-axis="body_part"]').getByRole("button", { name: "Commit 5" }).click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.getByRole("button", { name: "Commit 5" }).click();
+      await expect(dialog.locator(".warn")).toHaveText("These were proposed before the data changed.");
+      const anyway = dialog.getByRole("button", { name: "Commit anyway" });
+      await expect(anyway).toBeEnabled();
+      await dialog.evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)));
+      const box = (await dialog.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+      await inside(dialog, dialog.locator(".dialog-foot button, .dialog-foot .warn"));
+      await expect(anyway).toBeInViewport();
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/proposal-runs-anyway-${vp.name}.png`, animations: "disabled" });
+      await anyway.click();
+      await expect(page.locator("dialog[open]")).toHaveCount(0);
+      await expect(page.locator(".said")).toContainText("Committed");
+      expect(await page.evaluate(() => (window as unknown as { committed: unknown[] }).committed)).toEqual([{ model: "12", axis: "body_part", run: 40, anyway: true }]);
     });
 
     test("accept at or above: its number, the preview of what it writes, a confirm that fits, the commit then the band, and the line that follows both", async ({ page }) => {

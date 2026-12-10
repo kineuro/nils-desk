@@ -7,8 +7,10 @@
 // probability for the live preview and its pages for the grid, a commit by
 // the filter that re-sorts, and the band accept with no value as a job that
 // is half way on its first read and done on the next, with the re-sort it
-// queued. Once both went, the run's counts are what is left. What the commit
-// and the band door were sent is kept on the window for proposalruns.pw.ts.
+// queued. Once both went, the run's counts are what is left. The commit of an
+// older run is refused until it comes anyway, as the engine refuses answers
+// staged before the registry moved on. What the commit and the band door
+// were sent is kept on the window for proposalruns.pw.ts.
 // Every name and number here is made up.
 
 import { StrictMode } from "react";
@@ -155,6 +157,7 @@ window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (path === "/api/decisions/commit" && method === "POST") {
     const body = JSON.parse(String(init?.body)) as Json;
+    if (body.run === 40 && !body.anyway) return json(409, { error: "the registry moved on since decision(s) 17 were staged (epoch 9 now); look again, or commit --anyway" });
     w.committed.push(body);
     return json(200, { committed: [9001, 9002, 9003], items: 3, left: 0, split: [], filter: { run: body.run ?? null, dataset: body.dataset ?? null }, resort: { state: "queued", job: 601, stacks: 3, words: "3 scan(s) to sort again, queued as job 601" } });
   }
