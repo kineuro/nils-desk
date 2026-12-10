@@ -2,9 +2,9 @@
 
 All notable changes to the NILS desk are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta.
 
-## [Unreleased]
+## [1.0.0-beta.18] - 2026-12-10
 
-The review round: Review / Proposals leads with a card per run and accepts what a run proposed at or above a probability; the grid takes a run and a dataset from its address and writes corrections alone; a dataset's page says how many of its scans wait in Proposals.
+The eighteenth desk beta: Review / Proposals leads with a card per run and accepts what a run proposed at or above a probability; the grid takes a run and a dataset from its address and writes corrections alone; a dataset's page says how many of its scans wait in Proposals. The run cards, the dataset choice and the waiting count need engine 1.0.0-beta.30; with an older engine the page is what it was.
 
 ### Added
 
