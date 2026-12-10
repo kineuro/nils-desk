@@ -416,7 +416,7 @@ describe("a card's line", () => {
 
 describe("a dataset whose newest read stopped part way (2026-10-17)", () => {
   // read twice: the newest read cancelled part way, after one that finished; the summary counts it among the reads and calls the step done
-  const d = dataset({ digests: { ...dataset().digests!, count: 2, recent: [{ ...dataset().digests!.recent[0], id: 2, state: "cancelled", classified: 0 }, dataset().digests!.recent[0]] } });
+  const d = dataset({ digests: { ...dataset().digests!, count: 2, recent: [{ ...dataset().digests!.recent![0], id: 2, state: "cancelled", classified: 0 }, dataset().digests!.recent![0]] } });
 
   it("says on the card that the last read stopped, and draws its read waiting", () => {
     const next = nextStep(d, null, summary());
@@ -500,7 +500,7 @@ describe("a dataset whose pseudonymise step ran (2026-10-17)", () => {
 describe("a dataset whose summary is not read yet (2026-10-17)", () => {
   // production: two identified datasets whose pseudonymise run had finished said "Waits to be pseudonymised" on their cards,
   // from the sources door's numbers alone, while their summaries took tens of seconds to read
-  const ran = { ...dataset().digests!.recent[0], id: 9, pseudonymised: { files: 0, changed: 0, held: 0, job: 69 }, chain: { pseudonymize: 69, digest: 70, classify: [71] } };
+  const ran = { ...dataset().digests!.recent![0], id: 9, pseudonymised: { files: 0, changed: 0, held: 0, job: 69 }, chain: { pseudonymize: 69, digest: 70, classify: [71] } };
   const shape = (originals: number, copy: number, over: Partial<Dataset> = {}) =>
     dataset({
       state: "identified",

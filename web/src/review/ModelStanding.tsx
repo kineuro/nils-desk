@@ -17,15 +17,16 @@ import { href } from "../routes";
 import { Dialog } from "../ui/Dialog";
 import { refusalWords } from "./client";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { campaignWords, commitWords, REST_LIMIT, REST_ORDERS, standingDoors, thresholdWords, type CommitAnswer, type RestOrder, type Standing } from "./modelFamily";
+import { campaignWords, commitWords, MOVED_ON_WORDS, movedOn, REST_LIMIT, REST_ORDERS, standingDoors, thresholdWords, type CommitAnswer, type RestOrder, type Standing } from "./modelFamily";
 import { estimateWords } from "./resort";
+import { scopePhrase, type Scope } from "./scope";
 import { axisTitle, modelInWords, modelSub, modelWords } from "./work";
 import "./modelStanding.css";
 
 const n = (v: number) => v.toLocaleString("en-US");
 
-/** One model's proposals on one axis: what waits, and the two acts. */
-export function StandingCard({ s, acts, onCommit, onCampaign, reviewHref = null }: { s: Standing; acts: { commit: boolean; campaign: boolean }; onCommit: () => void; onCampaign: () => void; reviewHref?: string | null }) {
+/** One model's proposals on one axis: what waits, and the two acts; since the review round a line of its own under them where the page offers one (the accept at or above). */
+export function StandingCard({ s, acts, onCommit, onCampaign, reviewHref = null, children }: { s: Standing; acts: { commit: boolean; campaign: boolean }; onCommit: () => void; onCampaign: () => void; reviewHref?: string | null; children?: React.ReactNode }) {
   const nothing = s.commit.stacks === 0 && s.below.stacks === 0;
   return (
     <article className="panel card proposal-card" aria-label={`${s.axis} by ${s.label}`}>
@@ -73,19 +74,28 @@ export function StandingCard({ s, acts, onCommit, onCampaign, reviewHref = null 
           )}
         </p>
       )}
+      {children}
     </article>
   );
 }
 
-/** The confirm's one paragraph (finding 3): what the scans get, from whom, at what, in whose name, and when every page shows it. */
-export function confirmWords(s: Standing): string {
+/** The confirm's one paragraph (finding 3): what the scans get, from whom, at what, in whose name, and when every page shows it; the run and the dataset where the page is narrowed to them. */
+export function confirmWords(s: Standing, scope?: Scope): string {
   const at = s.threshold === null ? "" : `, at ${s.threshold.toFixed(2)} or above`;
-  return `${n(s.commit.stacks)} scans get ${axisTitle(s.axis).toLowerCase()} = what the model proposed${at}, in your name. Every page shows it once they are sorted again.`;
+  const where = scopePhrase(scope);
+  return `${n(s.commit.stacks)} scans${where ? ` ${where}` : ""} get ${axisTitle(s.axis).toLowerCase()} = what the model proposed${at}, in your name. Every page shows it once they are sorted again.`;
 }
 
 /** The confirm of a commit: one paragraph, Commit, Cancel (ConfirmDialog). The button goes quiet while the call is out; the dialog closes on the answer. */
-export function CommitStandingDialog({ s, onClose, onDone }: { s: Standing; onClose: () => void; onDone: (answer: CommitAnswer) => void }) {
-  return <ConfirmDialog title="Commit at or above the threshold" words={confirmWords(s)} button={`Commit ${n(s.commit.stacks)}`} busyWords="Committing…" go={() => standingDoors.commit(s)} onClose={onClose} onDone={onDone} />;
+export function CommitStandingDialog({ s, scope, onClose, onDone }: { s: Standing; scope?: Scope; onClose: () => void; onDone: (answer: CommitAnswer) => void }) {
+  // review round (2026-12-10): answers staged before the registry moved on are refused; the confirm says so and its button commits them anyway
+  const [anyway, setAnyway] = useState(false);
+  const refused = (e: unknown) => {
+    if (anyway || !movedOn(e)) return refusalWords(e);
+    setAnyway(true);
+    return MOVED_ON_WORDS;
+  };
+  return <ConfirmDialog title="Commit at or above the threshold" words={confirmWords(s, scope)} button={anyway ? "Commit anyway" : `Commit ${n(s.commit.stacks)}`} busyWords="Committing…" go={() => standingDoors.commit(s, scope, anyway)} onClose={onClose} onDone={onDone} onRefused={refused} />;
 }
 
 /** The choices of how many: the default cap, and the whole lot where it is more. */
@@ -98,7 +108,7 @@ export function limitChoices(below: number): { limit: number; words: string }[] 
 }
 
 /** A campaign of the rest: its name, how many, which first, and what it would take; it lands on the new campaign. */
-export function RestCampaignDialog({ s, onClose, onMade }: { s: Standing; onClose: () => void; onMade?: (id: number) => void }) {
+export function RestCampaignDialog({ s, scope, onClose, onMade }: { s: Standing; scope?: Scope; onClose: () => void; onMade?: (id: number) => void }) {
   const [name, setName] = useState(s.name);
   const choices = limitChoices(s.below.stacks);
   const [limit, setLimit] = useState(choices[0].limit);
@@ -110,7 +120,7 @@ export function RestCampaignDialog({ s, onClose, onMade }: { s: Standing; onClos
     if (busy) return;
     setBusy(true);
     setRefused(null);
-    standingDoors.campaign(s, name, limit, order).then(
+    standingDoors.campaign(s, name, limit, order, scope).then(
       (r) => {
         if (onMade) onMade(r.campaign.id);
         else location.hash = href("review", "campaigns", String(r.campaign.id));
@@ -139,7 +149,7 @@ export function RestCampaignDialog({ s, onClose, onMade }: { s: Standing; onClos
       }
     >
       <p className="lede">
-        {n(s.below.stacks)} scans {modelInWords(s)} is unsure of, below {s.threshold === null ? "its threshold" : s.threshold.toFixed(2)}: its answer filled in, for you to accept or correct.
+        {n(s.below.stacks)} scans {modelInWords(s)} is unsure of{scopePhrase(scope) ? ` ${scopePhrase(scope)}` : ""}, below {s.threshold === null ? "its threshold" : s.threshold.toFixed(2)}: its answer filled in, for you to accept or correct.
       </p>
       <label className="field">
         <span className="label">Name</span>

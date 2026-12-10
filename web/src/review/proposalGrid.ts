@@ -21,6 +21,7 @@ import { door as served } from "../deployment";
 import { may } from "../grants";
 import { href, narrow } from "../routes";
 import { jobOver, sortedLine } from "./resort";
+import { scopeOf, scopePhrase } from "./scope";
 import { axisTitle } from "./work";
 
 /** The doors, as the engine's capabilities name them. */
@@ -262,7 +263,15 @@ export interface Filter {
   min: number | null;
   max: number | null;
   size: number;
+  /**
+   * Review round (2026-12-10): one pipeline run's proposals and one dataset's scans, from the address; absent or null
+   * for every run and every dataset. Every door the page calls takes them, and every link the page draws keeps them.
+   */
+  run?: number | null;
+  dataset?: string | null;
 }
+
+export { backHref, proposalsHref, scoped, scopeOf, scopePhrase, scopeWords, type Scope } from "./scope";
 
 const prob = (v: string | undefined): number | null => {
   if (v === undefined || v === "") return null;
@@ -270,14 +279,21 @@ const prob = (v: string | undefined): number | null => {
   return Number.isFinite(p) && p >= 0 && p <= 1 ? p : null;
 };
 
-/** The filter an address names; the size held to those offered. */
+/** A pipeline run's id in an address: a whole number, or nothing. */
+const whole = (v: string | undefined): number | null => (v !== undefined && /^\d+$/u.test(v) ? Number(v) : null);
+
+/** The filter an address names; the size held to those offered; a run and a dataset only where the address names them. */
 export function filterOf(query: Record<string, string> | undefined): Filter {
   const size = Number(query?.size);
+  const run = whole(query?.run);
+  const dataset = query?.dataset && query.dataset !== "" ? query.dataset : null;
   return {
     value: query?.value && query.value !== "" ? query.value : null,
     min: prob(query?.min),
     max: prob(query?.max),
     size: (SIZES as readonly number[]).includes(size) ? size : SIZE,
+    ...(run !== null ? { run } : {}),
+    ...(dataset !== null ? { dataset } : {}),
   };
 }
 
@@ -289,9 +305,11 @@ export function defaultFilter(page: Pick<GPage, "values">, given: Filter): Filte
   return { ...given, value: given.value ?? page.values[0]?.value ?? null };
 }
 
-/** The address of the grid, with the filter where it differs from the page's own defaults. */
+/** The address of the grid, with the filter where it differs from the page's own defaults; the run and the dataset first. */
 export function gridHref(model: number | string, axis: string, f?: Partial<Filter>): string {
   return narrow(href("review", "proposals", String(model), axis), {
+    run: f?.run ?? undefined,
+    dataset: f?.dataset || undefined,
     value: f?.value ?? undefined,
     min: f?.min ?? undefined,
     max: f?.max ?? undefined,
@@ -313,6 +331,9 @@ export interface AcceptBody extends Json {
   value: string;
   min?: number;
   max?: number;
+  /** The page's run and dataset, where its address names them (review round, 2026-12-10). */
+  run?: number;
+  dataset?: string;
   seen: number[];
   except: number[];
   /** Scans among `seen` that get the person's value instead of the model's; never in `except`. Left out when none. */
@@ -329,6 +350,8 @@ export interface BandBody extends Json {
   value: string;
   min?: number;
   max?: number;
+  run?: number;
+  dataset?: string;
   count: number;
   except: number[];
   corrections?: { stack: number; value: string }[];
@@ -337,7 +360,7 @@ export interface BandBody extends Json {
 
 export const grid = {
   /** One page of a model's proposals on an axis, narrowed by the filter. */
-  scans: (model: number | string, axis: string, f: Filter, page = 1, size = f.size) => door<Json>("GET", `/api/review/proposals/scans${q({ model, axis, value: f.value, min: f.min, max: f.max, page, size })}`).then(pageOf),
+  scans: (model: number | string, axis: string, f: Filter, page = 1, size = f.size) => door<Json>("GET", `/api/review/proposals/scans${q({ model, axis, ...scopeOf(f), value: f.value, min: f.min, max: f.max, page, size })}`).then(pageOf),
   accept: (body: AcceptBody) => door<Json>("POST", "/api/review/proposals/accept", body).then(acceptedOf),
   /** Every scan of the band, for the value, as a job the page follows. */
   acceptBand: (body: BandBody) => door<Json>("POST", "/api/review/proposals/accept-band", body).then(bandQueuedOf),
@@ -552,6 +575,7 @@ export function acceptBody(s: GridState, f: Filter): AcceptBody | null {
     value,
     ...(f.min !== null ? { min: f.min } : {}),
     ...(f.max !== null ? { max: f.max } : {}),
+    ...scopeOf(f),
     seen: s.page.scans.map((x) => x.stack),
     except: s.page.scans.filter((x) => x.stack in s.apart && !(x.stack in s.corrections)).map((x) => x.stack),
     ...(corrections.length > 0 ? { corrections } : {}),
@@ -634,17 +658,29 @@ export function correctedWords(s: GridState): string {
     .join(", ");
 }
 
-/** The primary button: `Accept 497 as neck`, and `· 3 corrected` where set-apart scans took a value. */
+/** What the page's write button writes: the scans accepted as proposed and the scans corrected (review round, 2026-12-10). */
+export function writes(s: GridState): number {
+  const t = tally(s);
+  return t.accept + t.corrected;
+}
+
+/**
+ * The primary button, as what it writes: `Accept 497 as neck`, and `· 3 corrected` where set-apart scans took a
+ * value; `Write 22 corrections` where every other scan is set apart or decided, so nothing is accepted as proposed.
+ */
 export function acceptWords(s: GridState, f: Filter): string {
   const value = s.page.value ?? f.value ?? "the value";
   const t = tally(s);
+  if (t.accept === 0 && t.corrected > 0) return `Write ${nf(t.corrected)} ${t.corrected === 1 ? "correction" : "corrections"}`;
   return `Accept ${nf(t.accept)} as ${value}${t.corrected > 0 ? ` · ${nf(t.corrected)} corrected` : ""}`;
 }
 
 /** What an accept wrote, before the re-sort: as the model's value and as the person's, set apart, kept and closed. */
 function writtenHead(w: { value: string; decided: number; corrected: number; apart: number; keptDecided: number; closed: number }, values: string): string[] {
-  const corrected = w.corrected > 0 ? ` and corrected ${nf(w.corrected)}${values ? ` (${values})` : ""}` : "";
-  const parts = [`Accepted ${nf(w.decided)} as ${w.value}${corrected} in your name`];
+  const which = values ? ` (${values})` : "";
+  const corrected = w.corrected > 0 ? ` and corrected ${nf(w.corrected)}${which}` : "";
+  // corrections alone: nothing was accepted as the model proposed it
+  const parts = [w.decided === 0 && w.corrected > 0 ? `Corrected ${nf(w.corrected)}${which} in your name` : `Accepted ${nf(w.decided)} as ${w.value}${corrected} in your name`];
   if (w.apart > 0) parts.push(`${nf(w.apart)} set apart ${w.apart === 1 ? "stays a proposal" : "stay proposals"}`);
   if (w.keptDecided > 0) parts.push(`${nf(w.keptDecided)} ${w.keptDecided === 1 ? "keeps" : "keep"} a person's decision`);
   if (w.closed > 0) parts.push(`${nf(w.closed)} ${w.closed === 1 ? "question" : "questions"} closed`);
@@ -660,7 +696,7 @@ function acceptedHead(a: Accepted, s: GridState | null): string[] {
 export function acceptedWords(a: Accepted, s: GridState | null = null): string {
   const parts = acceptedHead(a, s);
   if (a.resort?.job) parts.push(`sorted again as job ${a.resort.job}`);
-  else if (a.resort && a.resort.state === "done" && a.decided > 0) parts.push("sorted again");
+  else if (a.resort && a.resort.state === "done" && a.decided + a.corrected > 0) parts.push("sorted again");
   return parts.join(" · ");
 }
 
@@ -670,7 +706,7 @@ export function acceptedWords(a: Accepted, s: GridState | null = null): string {
  */
 export function acceptedFollowLine(a: Accepted, s: GridState | null, job: Pick<JobRow, "state" | "progress" | "error" | "result">): string {
   const parts = acceptedHead(a, s);
-  parts.push(`${sortedLine(job, a.resort?.stacks ?? a.decided)}${jobOver(job.state) || a.resort?.job === null ? "" : ` (job ${a.resort?.job})`}`);
+  parts.push(`${sortedLine(job, a.resort?.stacks ?? a.decided + a.corrected)}${jobOver(job.state) || a.resort?.job === null ? "" : ` (job ${a.resort?.job})`}`);
   return parts.join(" · ");
 }
 
@@ -702,7 +738,8 @@ export function bandConfirmWords(s: GridState, f: Filter): string {
   const value = s.page.value ?? f.value ?? "the value";
   const t = tally(s);
   const band = bandWords(f.min, f.max);
-  const head = `${nf(s.page.total)} scans get ${axisTitle(s.page.axis).toLowerCase()} = ${value}, what the model proposed${band ? ` ${band}` : ""}, in your name, without a look at each picture.`;
+  const scope = scopePhrase(f);
+  const head = `${nf(s.page.total)} scans${scope ? ` ${scope}` : ""} get ${axisTitle(s.page.axis).toLowerCase()} = ${value}, what the model proposed${band ? ` ${band}` : ""}, in your name, without a look at each picture.`;
   const middle = [t.apart > 0 ? `${nf(t.apart)} set apart on this page ${t.apart === 1 ? "stays a proposal" : "stay proposals"}` : null, t.corrected > 0 ? `${nf(t.corrected)} corrected ${t.corrected === 1 ? "gets its" : "get their"} value` : null].filter(Boolean).join("; ");
   return [head, middle ? `${middle}.` : null, "Every page shows it once they are sorted again."].filter(Boolean).join(" ");
 }

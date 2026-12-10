@@ -31,7 +31,6 @@ import type { Capabilities } from "../capabilities";
 import { valueTone, chosenTone } from "../campaigns/values";
 import { ScanViewer } from "../data/ScanViewer";
 import type { Scan } from "../data/scans";
-import { href } from "../routes";
 import { Icon } from "../ui/Icon";
 import { Wait } from "../ui/Wait";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -81,6 +80,10 @@ import {
   type Filter,
   type GScan,
   type GridState,
+  backHref,
+  scoped,
+  scopePhrase,
+  writes,
 } from "./proposalGrid";
 import { axisTitle } from "./work";
 import "../campaigns/campaigns.css";
@@ -123,7 +126,7 @@ function asScan(s: GScan): Scan {
 }
 
 export function ProposalGrid({ caps, model, axis, query }: { caps: Capabilities; model: string; axis: string; query?: Record<string, string> }) {
-  const given = useMemo(() => filterOf(query), [query?.value, query?.min, query?.max, query?.size]); // eslint-disable-line react-hooks/exhaustive-deps
+  const given = useMemo(() => filterOf(query), [query?.value, query?.min, query?.max, query?.size, query?.run, query?.dataset]); // eslint-disable-line react-hooks/exhaustive-deps
   const [filter, setFilter] = useState<Filter>(given);
   const [state, setState] = useState<GridState | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -211,7 +214,8 @@ export function ProposalGrid({ caps, model, axis, query }: { caps: Capabilities;
     if (!accepting) return setSaid("Accepting needs work on the Review page.");
     const body = acceptBody(state, filter);
     if (!body) return setSaid("Choose a value first.");
-    if (tally(state).accept === 0) return setSaid("Every scan on this page is set apart or decided: nothing to accept.");
+    // the page writes its accepted and its corrected scans: corrections alone are a write too
+    if (writes(state) === 0) return setSaid("Every scan on this page is set apart or decided: nothing to write.");
     const was = state;
     setBusy(true);
     grid
@@ -243,8 +247,8 @@ export function ProposalGrid({ caps, model, axis, query }: { caps: Capabilities;
   const bandAsked = asking && state ? bandBody(state, filter) : null;
 
   // the keys, on the window while the page is open; a field, the full view or the band's confirm keeps its own
-  const keyed = useRef({ state, apply, full, asking });
-  keyed.current = { state, apply, full, asking };
+  const keyed = useRef({ state, apply, full, asking, filter });
+  keyed.current = { state, apply, full, asking, filter };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = keyed.current;
@@ -278,7 +282,7 @@ export function ProposalGrid({ caps, model, axis, query }: { caps: Capabilities;
           return setFull(true);
         case "back":
           if (k.state.listing !== null) return setState((s) => (s ? closeList(s) : s));
-          location.hash = href("review");
+          location.hash = backHref(k.filter);
           return;
       }
     };
@@ -296,6 +300,7 @@ export function ProposalGrid({ caps, model, axis, query }: { caps: Capabilities;
     <>
       <GridBody
         state={state}
+        model={model}
         axis={axis}
         filter={filter}
         failed={failed}
@@ -347,6 +352,8 @@ export function ProposalGrid({ caps, model, axis, query }: { caps: Capabilities;
 
 export interface GridBodyProps {
   state: GridState | null;
+  /** The model as the address names it: the scope's clear links are drawn before the first page lands. */
+  model: string;
   axis: string;
   filter: Filter;
   failed: string | null;
@@ -383,13 +390,33 @@ export function GridBody(p: GridBodyProps) {
     <section className="qgrid-page pgrid-page" aria-label="proposals">
       <div className="qgrid-head">
         <span className="eyebrow">
-          <a href={href("review")}>Review</a>
+          <a href={backHref(p.filter)}>Review</a>
         </span>
         <h1>{axisTitle(p.axis)} · what the model is unsure of</h1>
         {page && (
           <span className="meta">
             {page.label}
             {page.threshold !== null ? ` · sure at ${page.threshold.toFixed(2)} or above` : ""}
+          </span>
+        )}
+        {scoped(p.filter) && (
+          <span className="row pg-scope" role="group" aria-label="Narrowed to">
+            {(p.filter.run ?? null) !== null && (
+              <span className="row review-dataset">
+                <span className="tag">run {p.filter.run}</span>
+                <a className="icon-button" href={gridHref(p.model, p.axis, { ...p.filter, run: null })} aria-label={`Every run, not only run ${p.filter.run}`}>
+                  <Icon name="x" />
+                </a>
+              </span>
+            )}
+            {p.filter.dataset && (
+              <span className="row review-dataset">
+                <span className="tag">{p.filter.dataset}</span>
+                <a className="icon-button" href={gridHref(p.model, p.axis, { ...p.filter, dataset: null })} aria-label={`Every dataset, not only ${p.filter.dataset}`}>
+                  <Icon name="x" />
+                </a>
+              </span>
+            )}
           </span>
         )}
         <span className="grow" />
@@ -443,9 +470,9 @@ export function GridBody(p: GridBodyProps) {
       )}
       {empty && (
         <div className="qgrid-done">
-          <p className="lede">Nothing left here{value ? ` for ${value}` : ""}{bandWords(p.filter.min, p.filter.max) ? ` ${bandWords(p.filter.min, p.filter.max)}` : ""}.</p>
-          <a className="button" href={href("review")}>
-            Review
+          <p className="lede">Nothing left here{value ? ` for ${value}` : ""}{bandWords(p.filter.min, p.filter.max) ? ` ${bandWords(p.filter.min, p.filter.max)}` : ""}{scopePhrase(p.filter) ? ` ${scopePhrase(p.filter)}` : ""}.</p>
+          <a className="button" href={backHref(p.filter)}>
+            {scoped(p.filter) ? "Proposals" : "Review"}
           </a>
         </div>
       )}
@@ -504,7 +531,7 @@ export function GridBody(p: GridBodyProps) {
               )}
             </span>
           )}
-          <button type="button" className="button" disabled={p.busy || !p.accepting || !value || (t?.accept ?? 0) === 0} onClick={p.onApply}>
+          <button type="button" className="button pg-write" disabled={p.busy || !p.accepting || !value || writes(s) === 0} onClick={p.onApply}>
             {acceptWords(s, p.filter)} <kbd>Enter</kbd>
           </button>
           {p.banding && bandOffered(s, p.filter) && (

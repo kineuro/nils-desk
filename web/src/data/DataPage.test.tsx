@@ -20,10 +20,12 @@ import { next } from "../held";
 import type { Cohort, CohortDetail } from "./cohorts";
 import { DataPage, chosenOf, firstChoice } from "./DataPage";
 import { forgetData, LIST, sourcesKept, whoOf } from "./kept";
-import { isCounted, type Dataset } from "./datasets";
+import { datasetOf } from "./batch";
+import { datasetState, isCounted, lastLine, type Dataset } from "./datasets";
 import { makingRefusal, nameRefusal } from "./NewCohort";
 import { STEP_RUN_DOORS } from "./stepRun";
-import { certainty, nextStep } from "./steps";
+import { sourceState } from "./sources";
+import { certainty, nextStep, readStopped } from "./steps";
 import { cardLine, clock, railOf, stepsOfSources, type DatasetSummary, type SummaryStep } from "./summary";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -1565,5 +1567,77 @@ describe("a dataset's proposed rule fixes (record 56)", () => {
     await page({ list: [done] });
     expect(host.querySelector(".dp-detail")).not.toBeNull();
     expect(host.querySelector(".dp-detail .fixes-line")).toBeNull();
+  });
+});
+
+describe("a dataset whose newest digests come as null (the Add crash, 2026-12-10)", () => {
+  // while a new dataset's first count runs, an engine before the fix lays its document with `recent: null`; the desk
+  // called `.some` on it and the page said "Cannot read properties of null" until a reload
+  const laid = (name: string, id: number): Dataset => ({ ...ds(name, id), counted: false, counting: true, counts_as_of: null, digests: { count: 0, first: null, last: null, recent: null } }) as Dataset;
+  // and one counted whose list of digests came as null all the same
+  const counted = { ...ds("ward-m", 14), digests: { count: 1, first: null, last: null, recent: null } } as Dataset;
+
+  it("reads null as no digest wherever the list is read", () => {
+    const u = laid("ward-n", 13);
+    expect(nextStep(u, null)).toEqual({ word: "Ready", step: "counting", label: "Counting", busy: true });
+    expect(datasetState(u)).toEqual({ words: "counting", tone: "neutral" });
+    expect(readStopped(u)).toBe(false);
+    expect(certainty(u)).toBeNull();
+    expect(railOf(u, null)).toEqual(Array(6).fill("unknown"));
+    expect(stepsOfSources(u)).toEqual([]);
+    expect(sourceState(u)).toEqual({ words: "counting", tone: "neutral" });
+    expect(nextStep(counted, null)).toEqual({ word: "Ready", step: "read-new", label: "Read new files", busy: false });
+    expect(datasetState(counted)).toEqual({ words: "up to date", tone: "ok" });
+    expect(readStopped(counted)).toBe(false);
+    expect(certainty(counted)).toMatchObject({ scans: 30, sure: 30, look: 0 });
+    expect(railOf(counted, null)).toEqual(["done", "done", "wait", "wait", "wait", "wait"]);
+    expect(stepsOfSources(counted).map((s) => s.step)).toEqual(["found", "read", "sorted", "main_scans", "pictures", "views"]);
+    expect(sourceState(counted)).toEqual({ words: "up to date", tone: "ok" });
+    expect(typeof lastLine(counted)).toBe("string");
+    expect(datasetOf({ id: 5, name: "elsewhere", state: "done", started_at: AT, finished_at: AT, epoch_after: null, seen: 0, parsed: 0, quarantined: 0, ingested: 0 }, [counted])).toBeNull();
+  });
+
+  it("draws the page with it chosen, its card and its detail counting, where the page threw before", async () => {
+    await page({ list: [done, laid("ward-n", 13), counted], query: { dataset: "ward-n" } });
+    expect(card("ward-n").querySelector(".dp-pick")?.textContent).toBe("ward-n");
+    expect(card("ward-m").querySelector(".dp-pick")?.textContent).toBe("ward-m");
+    const d = host.querySelector<HTMLElement>(".dp-detail")!;
+    expect(d.querySelector(".dp-detail-name")?.textContent).toBe("ward-n");
+    expect([...d.querySelectorAll<HTMLButtonElement>(".dp-acts button.button")].filter((b) => !b.classList.contains("secondary")).map((b) => [b.textContent, b.disabled])).toEqual([["Counting", true]]);
+  });
+});
+
+describe("a dataset's answers that wait in Proposals (review round, 2026-12-10)", () => {
+  const PROPOSALS = "/api/review/proposals";
+  const isProposals = (c: Call) => c.method === "GET" && new URL(c.url, "http://x").pathname === PROPOSALS;
+  const standing = (axis: string, staged: number, below: number) => ({ model: { id: 12, name: "bodypart-fusion", version: "r7" }, label: "bodypart-fusion@r7", axis, threshold: 0.9, staged: { groups: 1, stacks: staged }, held: { groups: 0, stacks: 0 }, commit: { groups: 1, stacks: staged }, drifted: 0, below: { groups: 2, stacks: below }, asked: { groups: 0, stacks: 0 }, campaigns: [], name: `bodypart-fusion-${axis}-unsure` });
+  /** The door narrowed to the dataset asked, as the engine of the review round answers it; an older one says no filter. */
+  const answer = (c: Call, narrowed = true) => {
+    const dataset = new URL(c.url, "http://x").searchParams.get("dataset");
+    return { status: 200, body: { count: 2, proposals: [standing("body_part", 3, 13), standing("body_region", 0, 10)], ...(narrowed ? { filter: { run: null, dataset }, by_run: [], by_dataset: [] } : {}) } };
+  };
+  const stepNamed = (title: string) => [...host.querySelectorAll<HTMLElement>(".dp-detail .dp-step")].find((x) => x.querySelector(".dp-step-title")?.textContent === title)!;
+
+  it("says on the body-part step how many of its scans wait there, with the way to them on Review, read once the page is drawn", async () => {
+    const e = await page({ doors: [...DOORS, "GET /api/review/proposals"], route: (c) => (isProposals(c) ? answer(c) : undefined) });
+    expect(e.calls.filter(isProposals).map((c) => new URL(c.url, "http://x").search)).toEqual(["?dataset=study-big"]);
+    const link = stepNamed("Body part").querySelector<HTMLAnchorElement>("a.dp-step-waits")!;
+    expect([link.textContent, link.getAttribute("href")]).toEqual(["16 wait in Proposals", "#review/proposals?dataset=study-big"]);
+    // a line of its own: the Run row as it was
+    expect(stepNamed("Body part").querySelector(".dp-step-run a")).toBeNull();
+    // post-contrast proposed nothing here, and main scans keep their own link
+    expect(stepNamed("Post-contrast").querySelector("a.dp-step-waits")).toBeNull();
+    expect(stepNamed("Main scans").querySelector(".dp-step-run a")?.getAttribute("href")).toBe("#review/picks?dataset=study-big");
+  });
+
+  it("says nothing from an engine that answers every dataset's rows, and reads nothing for a person who may not see review", async () => {
+    const older = await page({ doors: [...DOORS, "GET /api/review/proposals"], route: (c) => (isProposals(c) ? answer(c, false) : undefined) });
+    expect(older.calls.filter(isProposals)).toHaveLength(1);
+    expect(stepNamed("Body part").querySelector("a.dp-step-waits")).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(host);
+    const blind = await page({ grants: GRANTS.filter((g) => !g.startsWith("review:")), doors: [...DOORS, "GET /api/review/proposals"], route: (c) => (isProposals(c) ? answer(c) : undefined) });
+    expect(blind.calls.filter(isProposals)).toHaveLength(0);
+    expect(stepNamed("Body part").querySelector("a.dp-step-waits")).toBeNull();
   });
 });

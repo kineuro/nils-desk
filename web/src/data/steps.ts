@@ -134,7 +134,7 @@ const LABEL: Record<StepId, string> = {
  * it.
  */
 export function readStopped(d: Pick<Dataset, "digests">, s: Pick<DatasetSummary, "steps"> | null = null): boolean {
-  const newest = d.digests?.recent[0] ?? null;
+  const newest = (d.digests?.recent ?? [])[0] ?? null;
   if (newest?.state === "running") return false;
   const read = s?.steps.find((x) => x.step === "read") ?? null;
   return newest?.state === "cancelled" || newest?.state === "failed" || read?.state === "failed";
@@ -178,7 +178,7 @@ function pseudonymiseWaits(d: Counted<Dataset>, s: Pick<DatasetSummary, "steps">
  * presses: no read is offered on a guess that nothing read it.
  */
 export function nextStep(d: Dataset, why: string | null = notReadOf(d), s: Pick<DatasetSummary, "steps"> | null = null): NextStep {
-  const running = d.digests?.recent.some((b) => b.state === "running") ?? false;
+  const running = (d.digests?.recent ?? []).some((b) => b.state === "running");
   const at = (word: StateWord, step: StepId): NextStep => ({ word, step: running ? "running" : step, label: LABEL[running ? "running" : step], busy: running });
   if (d.state === "unknown" || d.arrives === "undeclared") return at("Unknown", "sort-files");
   if (why !== null) return at("Anonymised", "set-ids");
@@ -221,7 +221,7 @@ export function certainty(d: Pick<Dataset, "totals" | "digests" | "counted">): C
   if (!isCounted(d)) return null;
   const t = d.totals;
   if (t.stacks <= 0) return null;
-  const recent = d.digests.recent;
+  const recent = d.digests.recent ?? [];
   if (recent.length > 0 && recent.every((b) => (b.classified ?? 0) === 0)) return null;
   const sure = Math.max(0, Math.min(t.stacks, t.sure ?? t.stacks - t.to_sort));
   const outside = t.sure === undefined ? 0 : Math.max(0, Math.min(t.stacks - sure, t.outside ?? 0));
@@ -281,7 +281,7 @@ export function stepCommand(
       // of an identified dataset puts first, which walks every original again. The jobs door names the deployment's pack directory
       // on the sort, the pick run and the score, as it does on a bring-in's. The read takes the stopped read's name: a score takes
       // the stacks of every batch of its name, so it scores what both reads brought, as the stopped chain would have.
-      const newest = d.digests?.recent[0];
+      const newest = (d.digests?.recent ?? [])[0];
       const named = newest && (newest.state === "cancelled" || newest.state === "failed") ? newest.name : name;
       const packed = pack ? ["--pack", pack] : [];
       // a bring-in names its pick run where the dataset feeds a cohort, picks after a sort and its pack declares picks; anywhere

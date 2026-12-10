@@ -16,6 +16,7 @@
 import { HeadersLine } from "../review/S1Settings";
 import { RuleFixesLine } from "../review/RuleFixesLine";
 import { readsProposals } from "../review/rulesDoors";
+import { proposalsDoors, waitingByStep } from "../review/proposalRuns";
 import { useEffect, useState } from "react";
 import type { JobRow } from "../ask/client";
 import type { Capabilities } from "../capabilities";
@@ -39,7 +40,7 @@ import { STOPPED_NEXT, useStopped } from "./stopped";
 import { StepNotes } from "./StepNotes";
 import { StepRail } from "./StepRail";
 import { pickRun } from "./pickRun";
-import { choosingOffers, mainScansMore, pickOffer, runActs, runOffers, startedWords, stepRuns, type Over, type Runnable } from "./stepRun";
+import { choosingOffers, mainScansMore, pickOffer, proposalsWaits, readsWaiting, runActs, runOffers, startedWords, stepRuns, type Over, type Runnable } from "./stepRun";
 import { RunChoice } from "./RunChoice";
 import { nextStep, outsideWords, stepCommand, type StepId } from "./steps";
 import {
@@ -200,6 +201,18 @@ export function DatasetDetail(props: DatasetDetailProps) {
     },
   );
   const seesPicks = maySeePicks(caps);
+  // review round (2026-12-10): how many of its scans wait in Proposals, by model step, read once the page is drawn
+  // and again when the summary moves; kept by the dataset it was read for
+  const [waiting, setWaiting] = useState<{ name: string; by: ReturnType<typeof waitingByStep> } | null>(null);
+  const waitingRead = useReads(
+    (name) => proposalsDoors.read({ dataset: name }),
+    (name, doc) => setWaiting({ name, by: waitingByStep(doc, name) }),
+    () => setWaiting(null),
+  );
+  const seesWaiting = readsWaiting(caps) && s !== null;
+  useEffect(() => {
+    if (seesWaiting) waitingRead.fresh(d.name);
+  }, [waitingRead, seesWaiting, d.name, moved]);
   useEffect(() => {
     if (readsLog) logs.fresh(d.name);
   }, [logs, d.name, readsLog, moved]);
@@ -395,6 +408,7 @@ export function DatasetDetail(props: DatasetDetailProps) {
             pick={view !== null && stepOf(s, "pseudonymised") !== null ? { step: "pseudonymised", open, controls: stepId, onPick: () => setStepOpen(!open) } : null}
             run={railRuns}
             more={{ main_scans: mainScansMore(caps, d.name) }}
+            waits={proposalsWaits(waiting?.name === d.name ? waiting.by : {}, d.name)}
           />
         ) : maySummarise(caps) && !props.summaryWhy ? (
           // 2026-11-05: what the first count counts and how far, never a wait without words

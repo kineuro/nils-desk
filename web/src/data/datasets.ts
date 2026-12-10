@@ -102,7 +102,7 @@ export interface Batch extends Digest {
 
 /** A source place as the sources door lists it at record 26; every new field is absent from an older engine. */
 export interface Dataset extends Omit<Source, "digests"> {
-  digests?: Omit<NonNullable<Source["digests"]>, "recent"> & { recent: Batch[] };
+  digests?: Omit<NonNullable<Source["digests"]>, "recent"> & { recent: Batch[] | null };
   arrives?: Arrival;
   /** Wave 7a: what the place is, what its structure says, and the root it was found under. */
   kind?: SourceKind;
@@ -296,7 +296,7 @@ export function arrivesWords(arrives: Arrives): { words: string; tone: "gated" |
 
 /** A running job of a dataset: a digest reading, or a pseudonymise still writing. */
 function reading(d: Dataset): boolean {
-  return d.digests?.recent.some((b) => b.state === "running") ?? false;
+  return (d.digests?.recent ?? []).some((b) => b.state === "running");
 }
 
 /** What a dataset's card says first: reading, what is held, what waits, not read, not sorted, or up to date. */
@@ -311,7 +311,8 @@ export function datasetState(d: Dataset): { words: string; tone: "brand" | "caut
   if (d.totals.to_sort > 0) return { words: `${n(d.totals.to_sort)} to sort`, tone: "caution" };
   if (d.digests.count === 0) return { words: "not read yet", tone: "neutral" };
   // digested, and nothing was ever classified: no pack reads it
-  if (d.totals.stacks > 0 && d.digests.recent.length > 0 && d.digests.recent.every((b) => (b.classified ?? 0) === 0)) return { words: "not sorted", tone: "neutral" };
+  const recent = d.digests.recent ?? [];
+  if (d.totals.stacks > 0 && recent.length > 0 && recent.every((b) => (b.classified ?? 0) === 0)) return { words: "not sorted", tone: "neutral" };
   return { words: "up to date", tone: "ok" };
 }
 
@@ -361,7 +362,7 @@ export function batchLine(b: Batch, now = new Date()): string {
 /** The last line of a dataset's card: its newest batch, or that nothing has read it. */
 export function lastLine(d: Dataset, now = new Date()): string {
   if (!d.digests) return "counting";
-  const newest = d.digests.recent[0];
+  const newest = (d.digests.recent ?? [])[0];
   if (!newest) return d.digests.count === 0 ? "not read yet" : `${d.digests.count} ${d.digests.count === 1 ? "batch" : "batches"} · last ${whenWords(d.digests.last?.started_at ?? null, now)}`;
   return batchLine(newest, now);
 }

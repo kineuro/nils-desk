@@ -205,7 +205,8 @@ function ReviewPages({ caps, page, arg = null, sub: opens = null, query }: { cap
         <div className="grow">
           <span className="eyebrow">Review</span>
           <h1>{head.title}</h1>
-          {dataset && (
+          {/* Proposals chooses its dataset among its own keys */}
+          {dataset && sub !== "proposals" && (
             <span className="row review-dataset">
               <span className="tag">{dataset}</span>
               <a className="icon-button" href={reviewHref(sub === "queue" ? null : sub)} aria-label={`Every dataset, not only ${dataset}`}>
@@ -275,7 +276,7 @@ function ReviewPages({ caps, page, arg = null, sub: opens = null, query }: { cap
       )}
       {sub === "identifiers" && load.kind === "ready" && <IdentifiersPage caps={caps} items={items} onDecide={setDeciding} onChanged={changed} />}
       {sub === "picks" && <PicksFamily key={dataset ?? ""} caps={caps} packName={packName} dataset={dataset} onChanged={changed} />}
-      {sub === "proposals" && <ProposalsFamily caps={caps} onChanged={changed} />}
+      {sub === "proposals" && <ProposalsFamily key={dataset ?? ""} caps={caps} dataset={dataset ?? null} onChanged={changed} />}
       {sub === "asked" && <AskedFamily caps={caps} packName={packName} onExplain={(item, stack) => setExplaining({ item, stack })} onChanged={changed} />}
       {deciding && <DecideDialog item={deciding} pack={pack} guess={modelDisagrees(deciding)?.decision ?? null} onClose={() => setDeciding(null)} onDone={(w) => { setDeciding(null); changed(w); }} />}
       {explaining && (

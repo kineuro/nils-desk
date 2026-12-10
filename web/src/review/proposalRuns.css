@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Review / Proposals a card per run (review round, 2026-12-10): the dataset
+   choice as keys with their counts, the run cards with a line per axis (its
+   name, its counts, its acts, and the accept at or above X with its number
+   and its live preview as value tags), and the fold of the older runs. Each
+   line wraps on a phone. Theme tokens only. */
+
+.pr-datasets { flex-wrap: wrap; }
+.pr-datasets .opt b { margin-left: 0.35rem; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--n-text-faint); }
+.pr-datasets .opt.on b { color: var(--n-text); }
+
+.pr-band-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.625rem; margin-top: 0.25rem; }
+.pr-band-head .eyebrow { margin: 0; }
+
+.run-card .card-head h2 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.run-card .run-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.run-card .run-sub { overflow-wrap: anywhere; }
+.run-axes { display: grid; gap: 0.5rem; min-width: 0; }
+.run-axis { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding-top: 0.5rem; border-top: 1px solid var(--n-line); min-width: 0; }
+.run-axis-name { font-weight: 600; }
+.run-axis-counts { font-variant-numeric: tabular-nums; }
+.run-axis-acts { flex-wrap: wrap; }
+.run-axis-acts:empty { display: none; }
+
+/* the accept at or above: the button, the number, and what it would write */
+.pr-above { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; min-width: 0; }
+.proposal-card > .pr-above { display: flex; }
+.pr-x { flex: none; width: 5.5rem; }
+.pr-x input { font-variant-numeric: tabular-nums; }
+.pr-preview { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; min-width: 0; font-size: var(--n-text-size-small); }
+.pr-preview.reading { opacity: 0.6; }
+
+.pr-older > summary { cursor: pointer; font-size: var(--n-text-size-small); color: var(--n-text-dim); }
+.pr-older[open] > summary { margin-bottom: 0.6rem; }

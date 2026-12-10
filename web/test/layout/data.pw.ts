@@ -7,6 +7,7 @@
 // sideways scroll; body part's, post-contrast's and main scans' Run sit inside their steps,
 // main scans' Run, Rules and "?" on one line at 1280, 1440 and 1920 pixels also where an
 // identified dataset has nine steps, which says whose its set-aside files are;
+// body part and post-contrast say how many of its scans wait in Proposals, inside their steps above their Run;
 // a dataset declared with no rule is asked what PatientID holds in its step;
 // a map copied as a person copies it reaches the pseudonymise step by Ctrl+V
 // on the box or by Paste, in Firefox as in chromium. Screenshots go to
@@ -128,6 +129,42 @@ test("sort, body part, post-contrast and main scans carry their Run inside their
     expect(new Set(await tops(page.locator(".dp-detail .dp-step"))).size).toBe(rows);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.locator(".dp-detail .dp-steps").screenshot({ path: `test-results/data-step-run-${width}.png` });
+  }
+});
+
+// review round (2026-12-10): a dataset's model steps say how many of its scans wait in Proposals, a short link of
+// their own inside the step and above its Run, which keeps its button, link and "?" on one line
+test("body part and post-contrast say how many of the dataset's scans wait in Proposals, inside their steps above their Run", async ({ page }) => {
+  test.setTimeout(120_000);
+  for (const [width, rows] of [
+    [1280, 1],
+    [1440, 1],
+    [1920, 1],
+    [390, 4],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/data.html#data/datasets");
+    await expect(page.locator(".dp-detail")).toHaveAttribute("aria-label", "study-big");
+    const waits = page.locator(".dp-detail a.dp-step-waits");
+    await expect(waits).toHaveText(["1,208 wait in Proposals", "12 wait in Proposals"]);
+    await expect(waits.first()).toHaveAttribute("href", "#review/proposals?dataset=study-big");
+    for (const [i, title] of [
+      [0, "Body part"],
+      [1, "Post-contrast"],
+    ] as const) {
+      const step = page.locator(".dp-detail .dp-step").filter({ has: page.locator(".dp-step-title", { hasText: title }) });
+      const cell = (await step.boundingBox())!;
+      const link = (await waits.nth(i).boundingBox())!;
+      const run = (await step.locator(".dp-step-run").boundingBox())!;
+      expect(link.x).toBeGreaterThanOrEqual(cell.x - 1);
+      expect(link.x + link.width).toBeLessThanOrEqual(cell.x + cell.width + 1);
+      expect(link.y + link.height).toBeLessThanOrEqual(run.y + 1);
+      expect(run.height).toBeLessThan(40);
+    }
+    await oneLine(page.locator(".dp-detail .dp-step").nth(5).locator(".dp-step-run"));
+    expect(new Set(await tops(page.locator(".dp-detail .dp-step"))).size).toBe(rows);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.locator(".dp-detail .dp-steps").screenshot({ path: `test-results/data-step-waits-${width}.png` });
   }
 });
 
