@@ -81,6 +81,7 @@ import {
   type Filter,
   type GScan,
   type GridState,
+  writes,
 } from "./proposalGrid";
 import { axisTitle } from "./work";
 import "../campaigns/campaigns.css";
@@ -211,7 +212,8 @@ export function ProposalGrid({ caps, model, axis, query }: { caps: Capabilities;
     if (!accepting) return setSaid("Accepting needs work on the Review page.");
     const body = acceptBody(state, filter);
     if (!body) return setSaid("Choose a value first.");
-    if (tally(state).accept === 0) return setSaid("Every scan on this page is set apart or decided: nothing to accept.");
+    // the page writes its accepted and its corrected scans: corrections alone are a write too
+    if (writes(state) === 0) return setSaid("Every scan on this page is set apart or decided: nothing to write.");
     const was = state;
     setBusy(true);
     grid
@@ -504,7 +506,7 @@ export function GridBody(p: GridBodyProps) {
               )}
             </span>
           )}
-          <button type="button" className="button" disabled={p.busy || !p.accepting || !value || (t?.accept ?? 0) === 0} onClick={p.onApply}>
+          <button type="button" className="button pg-write" disabled={p.busy || !p.accepting || !value || writes(s) === 0} onClick={p.onApply}>
             {acceptWords(s, p.filter)} <kbd>Enter</kbd>
           </button>
           {p.banding && bandOffered(s, p.filter) && (

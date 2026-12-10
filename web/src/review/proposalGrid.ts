@@ -634,17 +634,29 @@ export function correctedWords(s: GridState): string {
     .join(", ");
 }
 
-/** The primary button: `Accept 497 as neck`, and `· 3 corrected` where set-apart scans took a value. */
+/** What the page's write button writes: the scans accepted as proposed and the scans corrected (review round, 2026-12-10). */
+export function writes(s: GridState): number {
+  const t = tally(s);
+  return t.accept + t.corrected;
+}
+
+/**
+ * The primary button, as what it writes: `Accept 497 as neck`, and `· 3 corrected` where set-apart scans took a
+ * value; `Write 22 corrections` where every other scan is set apart or decided, so nothing is accepted as proposed.
+ */
 export function acceptWords(s: GridState, f: Filter): string {
   const value = s.page.value ?? f.value ?? "the value";
   const t = tally(s);
+  if (t.accept === 0 && t.corrected > 0) return `Write ${nf(t.corrected)} ${t.corrected === 1 ? "correction" : "corrections"}`;
   return `Accept ${nf(t.accept)} as ${value}${t.corrected > 0 ? ` · ${nf(t.corrected)} corrected` : ""}`;
 }
 
 /** What an accept wrote, before the re-sort: as the model's value and as the person's, set apart, kept and closed. */
 function writtenHead(w: { value: string; decided: number; corrected: number; apart: number; keptDecided: number; closed: number }, values: string): string[] {
-  const corrected = w.corrected > 0 ? ` and corrected ${nf(w.corrected)}${values ? ` (${values})` : ""}` : "";
-  const parts = [`Accepted ${nf(w.decided)} as ${w.value}${corrected} in your name`];
+  const which = values ? ` (${values})` : "";
+  const corrected = w.corrected > 0 ? ` and corrected ${nf(w.corrected)}${which}` : "";
+  // corrections alone: nothing was accepted as the model proposed it
+  const parts = [w.decided === 0 && w.corrected > 0 ? `Corrected ${nf(w.corrected)}${which} in your name` : `Accepted ${nf(w.decided)} as ${w.value}${corrected} in your name`];
   if (w.apart > 0) parts.push(`${nf(w.apart)} set apart ${w.apart === 1 ? "stays a proposal" : "stay proposals"}`);
   if (w.keptDecided > 0) parts.push(`${nf(w.keptDecided)} ${w.keptDecided === 1 ? "keeps" : "keep"} a person's decision`);
   if (w.closed > 0) parts.push(`${nf(w.closed)} ${w.closed === 1 ? "question" : "questions"} closed`);
@@ -660,7 +672,7 @@ function acceptedHead(a: Accepted, s: GridState | null): string[] {
 export function acceptedWords(a: Accepted, s: GridState | null = null): string {
   const parts = acceptedHead(a, s);
   if (a.resort?.job) parts.push(`sorted again as job ${a.resort.job}`);
-  else if (a.resort && a.resort.state === "done" && a.decided > 0) parts.push("sorted again");
+  else if (a.resort && a.resort.state === "done" && a.decided + a.corrected > 0) parts.push("sorted again");
   return parts.join(" · ");
 }
 
@@ -670,7 +682,7 @@ export function acceptedWords(a: Accepted, s: GridState | null = null): string {
  */
 export function acceptedFollowLine(a: Accepted, s: GridState | null, job: Pick<JobRow, "state" | "progress" | "error" | "result">): string {
   const parts = acceptedHead(a, s);
-  parts.push(`${sortedLine(job, a.resort?.stacks ?? a.decided)}${jobOver(job.state) || a.resort?.job === null ? "" : ` (job ${a.resort?.job})`}`);
+  parts.push(`${sortedLine(job, a.resort?.stacks ?? a.decided + a.corrected)}${jobOver(job.state) || a.resort?.job === null ? "" : ` (job ${a.resort?.job})`}`);
   return parts.join(" · ");
 }
 
