@@ -4,13 +4,13 @@
 // beside the picture (record 55 H5), the pace counter, and the order toggle. Terse
 // (record 27), theme tokens only, every act a key.
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { valueWords, type Asked, type AskedCandidate } from "../review/asked";
 import { CandidateList } from "../review/CandidateList";
 import type { ReviewItem } from "../ops/client";
 import type { HeaderDoc } from "./client";
 import { comboWords, findCombos, hitWords, type Combination, type Vocabulary } from "./lookup";
-import { CANDIDATE_KEYS, consensusOf, headerLines, lineWords, paceWords, suggestionWords, verifyWords, type AxisLine, type HeaderLine, type Order, type Pace, type RaterStats as RaterStatsDoc, type Suggestion } from "./reader";
+import { CANDIDATE_KEYS, compactLine, consensusOf, headerLines, lineWords, paceWords, reasonLines, suggestionWords, verifyWords, type AxisLine, type HeaderLine, type Order, type Pace, type PlacedReason, type RaterStats as RaterStatsDoc, type Reason, type ReasonLine, type Suggestion } from "./reader";
 
 /** The suggestion as a line, and the legal candidates, each with its key, where the systems differ. */
 export function SuggestionBar({ s, chosen, onChoose, busy, words = null }: { s: Suggestion; chosen: AskedCandidate | null; onChoose: (c: AskedCandidate) => void; busy: boolean; words?: string | null }) {
@@ -33,28 +33,156 @@ export function SuggestionBar({ s, chosen, onChoose, busy, words = null }: { s: 
  * Two sources' answers on a verify item where they differ (record 58 P1), as
  * A and B, unlabelled: no author, no probability, only the values of the
  * axes they differ on; the rest is filled in on the rows. The reader picks
- * one (z, x) or neither and chooses on the rows.
+ * one (z, x) or neither and chooses on the rows. Since 2026-12-12 each side
+ * shows its own reason under its value, with the labels the rows use, and
+ * never says whose it is.
  */
-export function AbBar({ s, chosen, onChoose, busy }: { s: Suggestion; chosen: 0 | 1 | null; onChoose: (i: 0 | 1) => void; busy: boolean }) {
+export function AbBar({ s, chosen, onChoose, busy, reasons = null, compact = false }: { s: Suggestion; chosen: 0 | 1 | null; onChoose: (i: 0 | 1) => void; busy: boolean; reasons?: [PlacedReason[], PlacedReason[]] | null; compact?: boolean }) {
   if (!s.sides) return null;
   const words = verifyWords(s);
   return (
-    <div className="suggest differ ab-bar" role="status" aria-live="polite" title={words}>
-      <p className="suggest-words">
+    <div className="suggest differ ab-bar" role="status" aria-live="polite">
+      <p className="suggest-words" title={words}>
         <span className="tag caution">A or B</span> {words}
       </p>
       <div className="ab-sides" role="group" aria-label="A or B">
-        {s.sides.map((side, i) => (
-          <button key={i} type="button" className={chosen === i ? "opt on ab-side" : "opt ab-side"} aria-pressed={chosen === i} disabled={busy} onClick={() => onChoose(i === 0 ? 0 : 1)}>
-            <kbd>{CANDIDATE_KEYS[i]}</kbd>
-            <b>{i === 0 ? "A" : "B"}</b>
-            {Object.entries(side).map(([axis, v]) => (
-              <span key={axis} className="ab-value">
-                {axis} {valueWords(v)}
-              </span>
-            ))}
-          </button>
-        ))}
+        {s.sides.map((side, i) => {
+          const own = reasons?.[i] ?? [];
+          return (
+            <div key={i} className={chosen === i ? "ab-choice on" : "ab-choice"} data-reason-ids={own.length > 0 ? own.map((p) => p.id).join(" ") : undefined}>
+              <button type="button" className={chosen === i ? "opt on ab-side" : "opt ab-side"} aria-pressed={chosen === i} disabled={busy} onClick={() => onChoose(i === 0 ? 0 : 1)}>
+                <kbd>{CANDIDATE_KEYS[i]}</kbd>
+                <b>{i === 0 ? "A" : "B"}</b>
+                {Object.entries(side).map(([axis, v]) => (
+                  <span key={axis} className="ab-value">
+                    {axis} {valueWords(v)}
+                  </span>
+                ))}
+              </button>
+              {own.map((p) => (
+                <Fragment key={p.id}>
+                  {own.length > 1 && <span className="reason-axis">{p.axis}</span>}
+                  <ReasonLines r={p.reason} compact={compact} />
+                </Fragment>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The reason for one value on a verify item (record 58 P1 as amended
+ * 2026-12-12), under its axis's row or its side of an A/B axis: up to four
+ * labelled lines, Read, Rule, Said and Means, each only where it has
+ * something. Expanded, every line shows, and the whole meaning is a hover or
+ * a focus away; compact, one line shows (the Rule, else the pack's default,
+ * else Said, else Means) and the rest are a hover or a focus on it away.
+ * Where the person chose another value than the one it was made for, the
+ * lines stay, dimmed, under a note that they are the proposed value's.
+ */
+export function ReasonLines({ r, compact = false, stale = false }: { r: Reason; compact?: boolean; stale?: boolean }) {
+  const lines = reasonLines(r);
+  if (lines.length === 0) return null;
+  const cls = ["axis-reason", compact ? "compact" : "", stale ? "stale" : ""].filter(Boolean).join(" ");
+  const note = stale ? (
+    <p className="reason-for">
+      for the proposed value <b>{valueWords(r.value)}</b>
+    </p>
+  ) : null;
+  if (!compact)
+    return (
+      <div className={cls}>
+        {note}
+        <dl className="reason-lines">
+          {lines.map((l) => (
+            <ReasonRow key={l.label} l={l} />
+          ))}
+        </dl>
+      </div>
+    );
+  const one = compactLine(lines)!;
+  // the rest a hover or a focus away, the whole meaning in place of its first sentence
+  const rest = lines.filter((l) => l !== one).map((l) => (l.label === "Means" && l.whole ? { ...l, text: l.whole, whole: null } : l));
+  if (one.label === "Means" && one.whole) rest.push({ label: "Means", text: one.whole });
+  return (
+    <div className={cls}>
+      {note}
+      <dl className="reason-lines">
+        <dt>{one.label}</dt>
+        <dd>
+          {rest.length > 0 ? (
+            <Tip tip={<ReasonRows lines={rest} />} className={one.label === "Read" && !one.byDefault ? "reason-read" : undefined}>
+              {one.text}
+            </Tip>
+          ) : (
+            <span className={one.label === "Read" && !one.byDefault ? "reason-read" : undefined}>{one.text}</span>
+          )}
+        </dd>
+      </dl>
+    </div>
+  );
+}
+
+function ReasonRows({ lines }: { lines: ReasonLine[] }) {
+  return (
+    <dl className="reason-lines">
+      {lines.map((l, i) => (
+        <ReasonRow key={`${l.label}${i}`} l={l} />
+      ))}
+    </dl>
+  );
+}
+
+/** One labelled line: the Read line's facts in the header's monospace, the Means line's whole text a hover or a focus away. */
+function ReasonRow({ l }: { l: ReasonLine }) {
+  return (
+    <>
+      <dt>{l.label}</dt>
+      <dd>
+        {l.label === "Read" && !l.byDefault ? (
+          <span className="reason-read">{l.text}</span>
+        ) : l.label === "Means" && l.whole ? (
+          <Tip tip={<span className="reason-tip-whole">{l.whole}</span>}>{l.text}</Tip>
+        ) : (
+          l.text
+        )}
+      </dd>
+    </>
+  );
+}
+
+/**
+ * Words with more behind them, a hover or a keyboard focus away (a tooltip,
+ * not a title alone): the words take the focus, the tip opens on the pointer
+ * or the focus, stays while the pointer is over it, and Escape closes it.
+ * The words are described by the tip, so a screen reader says both.
+ */
+export function Tip({ children, tip, className }: { children: ReactNode; tip: ReactNode; className?: string }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="reason-tip" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <span
+        className={className ? `reason-tip-trigger ${className}` : "reason-tip-trigger"}
+        tabIndex={0}
+        aria-describedby={id}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && open) {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+      >
+        {children}
+      </span>
+      <div role="tooltip" id={id} className="reason-tip-body" hidden={!open}>
+        {tip}
       </div>
     </div>
   );
@@ -246,7 +374,26 @@ export function HeaderValues({ header }: { header: [string, string][] }) {
  * not: blind hides NILS's answers, never the file. Where the engine sends no
  * text or physics, the flat header values it sends stand in.
  */
-export function HeaderBlock({ lines, flat = [], brief = false }: { lines: HeaderLine[]; flat?: [string, string][]; brief?: boolean }) {
+/**
+ * The header fields a verify item's shown reasons read (record 58 P1 as
+ * amended 2026-12-12), marked in the header: every one faint, and the ones
+ * the axis in focus read (the row being answered or under the pointer, or an
+ * A/B side) bright.
+ */
+export interface HeaderMarks {
+  faint: Set<string>;
+  bright: Set<string>;
+}
+
+/** Words marked where they say a field a shown reason read, bright where the axis in focus read it; as they were otherwise. */
+function marked(keys: string[], words: ReactNode, marks: HeaderMarks | null | undefined): ReactNode {
+  if (!marks || keys.length === 0) return words;
+  if (keys.some((k) => marks.bright.has(k))) return <mark className="reason-mark lit">{words}</mark>;
+  if (keys.some((k) => marks.faint.has(k))) return <mark className="reason-mark">{words}</mark>;
+  return words;
+}
+
+export function HeaderBlock({ lines, flat = [], brief = false, marks = null }: { lines: HeaderLine[]; flat?: [string, string][]; brief?: boolean; marks?: HeaderMarks | null }) {
   // the other fields' lines fold under their label, kept per browser (after the first gold campaign)
   const [folded, setFolded] = useState(() => kept(MORE_KEY) === "folded");
   const fold = () =>
@@ -286,15 +433,30 @@ export function HeaderBlock({ lines, flat = [], brief = false }: { lines: Header
             )}
             {l.facts ? (
               <span className="hb-v hb-facts">
-                {l.facts.map(([k, v]) => (
+                {l.facts.map(([k, v], n) => (
                   <span key={`${k}${v}`} className="hb-fact">
-                    {k && <span className="hb-fact-k">{k}</span>}
-                    <b>{v}</b>
+                    {marked(
+                      l.parts?.[n]?.keys ?? [],
+                      <>
+                        {k && <span className="hb-fact-k">{k}</span>}
+                        <b>{v}</b>
+                      </>,
+                      marks,
+                    )}
                   </span>
                 ))}
               </span>
             ) : (
-              <span className="hb-v">{l.value}</span>
+              <span className="hb-v">
+                {marks && l.parts
+                  ? l.parts.map((part, n) => (
+                      <Fragment key={n}>
+                        {n > 0 && l.sep}
+                        {marked(part.keys, part.text, marks)}
+                      </Fragment>
+                    ))
+                  : l.value}
+              </span>
             )}
           </div>
         );
@@ -344,7 +506,7 @@ const fieldValue = (v: unknown) => (v === null || v === undefined ? "" : Array.i
  * a compact table of every stored field of one instance, direct identifiers
  * left out, filtered as one types; Escape or `h` closes it.
  */
-export function HeaderDrawer({ doc, failed, onClose }: { doc: HeaderDoc | null; failed: string | null; onClose: () => void }) {
+export function HeaderDrawer({ doc, failed, onClose, marks = null }: { doc: HeaderDoc | null; failed: string | null; onClose: () => void; marks?: HeaderMarks | null }) {
   const [typed, setTyped] = useState("");
   const input = useRef<HTMLInputElement | null>(null);
   useEffect(() => input.current?.focus(), []);
@@ -391,7 +553,7 @@ export function HeaderDrawer({ doc, failed, onClose }: { doc: HeaderDoc | null; 
                   <td className="ht-tag">{f.tag ?? ""}</td>
                   <td className="ht-key">{f.keyword ?? f.column ?? ""}</td>
                   <td className="ht-value" title={fieldValue(f.value)}>
-                    {fieldValue(f.value)}
+                    {marked(f.column ? [f.column] : [], fieldValue(f.value), marks)}
                   </td>
                   <td className="ht-level">{f.level ?? ""}</td>
                 </tr>
