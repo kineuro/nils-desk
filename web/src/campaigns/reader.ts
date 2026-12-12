@@ -74,6 +74,45 @@ export interface Reading {
   headerDoor?: string | null;
   /** Record 58 P1: two sources' answers where they disagree on a verify item, unlabelled, each by axis; the reader picks one or neither. */
   ab?: Record<string, AxisValue>[] | null;
+  /**
+   * Record 58 P1 as amended 2026-12-12: a verify item's reasons, per asked
+   * axis, one for the value filled in or, on an axis A and B differ on, one
+   * per side in the order of `ab`. Null on an item read blind; absent from
+   * an engine before them.
+   */
+  reasons?: Record<string, Reason[]> | null;
+}
+
+/** A header fact a reason read: the field as the header names it, the reason's short name for it, and its value as text. */
+export interface ReasonFact {
+  key: string;
+  name: string;
+  value: string;
+}
+
+/**
+ * The reason a verify item gives for one value on an asked axis (record 58
+ * P1 as amended 2026-12-12): the header facts and the words the deciding
+ * rule read, the rule's own sentence, someone's own words, the value's
+ * meaning, and whether the pack's default gave the value. A planted value's
+ * reason has the same parts as a true one, so nothing here tells them apart,
+ * and no rule is ever named.
+ */
+export interface Reason {
+  /** The value it was made for, as an answer sends it. */
+  value: AxisValue;
+  facts: ReasonFact[];
+  /** The words the deciding rule matched in the file's text; empty below detail quasi. */
+  words: string[];
+  /** The deciding rule's own sentence, never its name. */
+  rule: string | null;
+  /** The first sentence of the value's meaning, and the whole of it where it is longer. */
+  means: string | null;
+  meansWhole: string | null;
+  /** A person's or a rater's own words. */
+  said: string | null;
+  /** No rule decided the axis: the pack's default gave the value. False where an engine does not say. */
+  byDefault: boolean;
 }
 
 /** One outside suggestion for an item, as the evidence door lists it (record 50 R3). */
@@ -220,6 +259,51 @@ export function whyLine(raw: Json, asked: Json | null): AxisLine {
   };
 }
 
+/**
+ * A verify item's reasons as the why door sends them (record 58 P1 as
+ * amended 2026-12-12), read leniently: absent stays absent (an engine before
+ * them), null or anything but an object is null (an item read blind), and an
+ * entry whose value cannot be read is left out, as is a fact without a key or
+ * a value. A missing `default` is false. Every entry is read the same way,
+ * whatever it stands for.
+ */
+export function reasonsOf(raw: unknown): Record<string, Reason[]> | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out: Record<string, Reason[]> = {};
+  for (const [axis, list] of Object.entries(raw as Json)) {
+    if (!Array.isArray(list)) continue;
+    out[axis] = list.flatMap((x) => {
+      const r = reasonOf(x);
+      return r ? [r] : [];
+    });
+  }
+  return out;
+}
+
+function reasonOf(raw: unknown): Reason | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Json;
+  const value = axisValue(o.value);
+  if (value === undefined) return null;
+  const facts = (Array.isArray(o.facts) ? o.facts : []).map(obj).flatMap((f): ReasonFact[] => {
+    const key = text(f.key);
+    const v = typeof f.value === "string" ? f.value : typeof f.value === "number" && Number.isFinite(f.value) ? String(f.value) : "";
+    if (!key || v === "") return [];
+    return [{ key, name: typeof f.name === "string" ? f.name : (HEADER_WORDS[key] ?? key), value: v }];
+  });
+  return {
+    value,
+    facts,
+    words: Array.isArray(o.words) ? texts(o.words) : [],
+    rule: text(o.rule),
+    means: text(o.means),
+    meansWhole: text(o.means_whole),
+    said: text(o.said),
+    byDefault: o.default === true,
+  };
+}
+
 /** A legal candidate from the evidence, or null; illegal or odd ones are never drawn (record 45 R5). */
 function candidateOf(raw: unknown, axes: string[]): AskedCandidate | null {
   const r = obj(raw);
@@ -287,6 +371,8 @@ export function readingOf(raw: Json): Reading {
   const file = fileOf(raw);
   // a sealed sample's item is read blind: no classification at all, whatever came with it; the pictures, the header and its text stay
   if (raw.blind === true) return blindReading({ item: num(raw.item) ?? num(raw.item_id), stack: num(raw.stack) ?? num(raw.stack_id), axes: named, lines, candidates: [], suggested: null, value: null, batch: null, header, ...file }, null, named);
+  // record 58 P1 as amended 2026-12-12: a verify item's reasons, absent from an engine before them
+  const reasons = reasonsOf(raw.reasons);
   return {
     header,
     ...file,
@@ -304,6 +390,7 @@ export function readingOf(raw: Json): Reading {
     value: num(raw.value) ?? (num(worth.confidence) !== null ? 1 - (worth.confidence as number) + (worth.disagree === true ? 1 : 0) : null),
     batch: text(raw.batch) ?? (num(raw.batch) !== null ? String(raw.batch) : null),
     ...(ab ? { ab } : {}),
+    ...(reasons !== undefined ? { reasons } : {}),
   };
 }
 
@@ -400,6 +487,24 @@ export interface HeaderLine {
   value: string;
   /** The key facts, each its own short piece that is never cut (record 48, the second real read): [what, value]. */
   facts?: [string, string][];
+  /**
+   * The line's pieces, each with the header fields it says (record 58 P1 as
+   * amended 2026-12-12, so a reason's facts are marked on them), in order;
+   * `value` is their words joined by `sep`. On the key facts' line, one
+   * piece per fact.
+   */
+  parts?: HeaderPart[];
+  sep?: string;
+  /** A line of the file's own text (its descriptions, names and comments), where a reason's matched words are marked; not the numbers. */
+  texts?: boolean;
+}
+
+/** A piece of a header line and the header fields it says. */
+export interface HeaderPart {
+  keys: string[];
+  text: string;
+  /** Where the field's own words begin in `text`, after a short name such as `options `; a reason's words are matched from there. */
+  at?: number;
 }
 
 /** A matrix as rows by columns: the acquisition matrix's two non-zero entries (frequency rows, frequency columns, phase rows, phase columns). */
@@ -418,21 +523,27 @@ function matrixWords(v: string | number | (string | number)[]): string | null {
  * piece.
  */
 export function keyFacts(physics: Record<string, string | number | (string | number)[]> = {}): [string, string][] {
+  return keyFactsOf(physics).map(({ fact }) => fact);
+}
+
+/** The key facts with the header fields each says, for the header block's pieces. */
+function keyFactsOf(physics: Record<string, string | number | (string | number)[]>): { fact: [string, string]; keys: string[] }[] {
   const has = (k: string) => physics[k] !== undefined;
-  const out: [string, string][] = [];
-  if (has("n_slices")) out.push(["slices", physWords(physics.n_slices)]);
-  else if (has("n_instances")) out.push(["files", physWords(physics.n_instances)]);
-  if (has("orientation")) out.push(["", physWords(physics.orientation)]);
-  if (has("slice_thickness")) out.push(["thick", `${physWords(physics.slice_thickness)} mm`]);
-  if (has("spacing_between_slices")) out.push(["spacing", `${physWords(physics.spacing_between_slices)} mm`]);
-  if (has("pixel_spacing")) out.push(["px", `${Array.isArray(physics.pixel_spacing) ? physics.pixel_spacing.map((x) => (typeof x === "number" ? shortNum(x) : x)).join("×") : physWords(physics.pixel_spacing)} mm`]);
+  const out: { fact: [string, string]; keys: string[] }[] = [];
+  const put = (what: string, v: string, keys: string[]) => out.push({ fact: [what, v], keys });
+  if (has("n_slices")) put("slices", physWords(physics.n_slices), ["n_slices"]);
+  else if (has("n_instances")) put("files", physWords(physics.n_instances), ["n_instances"]);
+  if (has("orientation")) put("", physWords(physics.orientation), ["orientation"]);
+  if (has("slice_thickness")) put("thick", `${physWords(physics.slice_thickness)} mm`, ["slice_thickness"]);
+  if (has("spacing_between_slices")) put("spacing", `${physWords(physics.spacing_between_slices)} mm`, ["spacing_between_slices"]);
+  if (has("pixel_spacing")) put("px", `${Array.isArray(physics.pixel_spacing) ? physics.pixel_spacing.map((x) => (typeof x === "number" ? shortNum(x) : x)).join("×") : physWords(physics.pixel_spacing)} mm`, ["pixel_spacing"]);
   const acq = has("acquisition_matrix") ? matrixWords(physics.acquisition_matrix) : null;
   const image = has("rows") && has("columns") ? `${physWords(physics.rows)}×${physWords(physics.columns)}` : null;
-  if (acq) out.push(["matrix", acq]);
-  if (image && image !== acq) out.push([acq ? "image" : "matrix", image]);
-  if (has("magnetic_field_strength")) out.push(["", `${physWords(physics.magnetic_field_strength)} T`]);
-  const scanner = ["manufacturer", "manufacturer_model_name"].filter(has).map((k) => physWords(physics[k]));
-  if (scanner.length > 0) out.push(["", scanner.join(" ")]);
+  if (acq) put("matrix", acq, ["acquisition_matrix"]);
+  if (image && image !== acq) put(acq ? "image" : "matrix", image, ["rows", "columns"]);
+  if (has("magnetic_field_strength")) put("", `${physWords(physics.magnetic_field_strength)} T`, ["magnetic_field_strength"]);
+  const scanner = ["manufacturer", "manufacturer_model_name"].filter(has);
+  if (scanner.length > 0) put("", scanner.map((k) => physWords(physics[k])).join(" "), scanner);
   return out;
 }
 
@@ -447,30 +558,54 @@ export function keyFacts(physics: Record<string, string | number | (string | num
  */
 export function headerLines(texts: Record<string, string> = {}, physics: Record<string, string | number | (string | number)[]> = {}): HeaderLine[] {
   const out: HeaderLine[] = [];
+  // a line of pieces, each with the fields it says; its value is their words joined
+  const line = (key: string, label: string, parts: HeaderPart[], sep: string, text = false) => {
+    if (parts.length > 0) out.push({ key, label, value: parts.map((p) => p.text).join(sep), parts, sep, ...(text ? { texts: true } : {}) });
+  };
+  // a text field's piece, after its short name where it has one
+  const said = (k: string, name = ""): HeaderPart[] => {
+    const words = texts[k];
+    if (words === undefined || (words === "" && name === "")) return [];
+    return [{ keys: [k], text: `${name}${words}`, ...(name ? { at: name.length } : {}) }];
+  };
   for (const [k, label] of TEXT_FIRST) {
     if (k === "sequence_name") {
-      const seq = [texts.sequence_name, texts.sequence_variant].filter((x) => x !== undefined && x !== "");
-      if (seq.length > 0) out.push({ key: k, label, value: seq.join(" · ") });
+      line(k, label, [...said("sequence_name"), ...said("sequence_variant")], " · ", true);
       continue;
     }
     // the scanning sequence, the acquisition type and the scan options share a line
     if (k === "scanning_sequence") {
-      const scan = [texts.scanning_sequence, texts.mr_acquisition_type, texts.scan_options !== undefined ? `options ${texts.scan_options}` : undefined].filter((x) => x !== undefined && x !== "");
-      if (scan.length > 0) out.push({ key: k, label, value: scan.join(" · ") });
+      line(k, label, [...said("scanning_sequence"), ...said("mr_acquisition_type"), ...said("scan_options", "options ")], " · ", true);
       continue;
     }
-    if (texts[k] !== undefined) out.push({ key: k, label, value: texts[k] });
+    if (texts[k] !== undefined) out.push({ key: k, label, value: texts[k], parts: [{ keys: [k], text: texts[k] }], sep: "", texts: true });
   }
-  const facts = keyFacts(physics);
-  if (facts.length > 0) out.push({ key: "facts", label: "geometry", value: facts.map(([k, v]) => (k ? `${k} ${v}` : v)).join(" · "), facts });
-  const first = PHYSICS_FIRST.filter(([k]) => physics[k] !== undefined && k !== "magnetic_field_strength").map(([k, name, unit]) => `${name ? `${name} ` : ""}${physWords(physics[k])}${unit}`);
-  if (first.length > 0) out.push({ key: "physics", label: "timing", value: first.join("  ") });
+  const facts = keyFactsOf(physics);
+  if (facts.length > 0)
+    out.push({
+      key: "facts",
+      label: "geometry",
+      value: facts.map(({ fact: [k, v] }) => (k ? `${k} ${v}` : v)).join(" · "),
+      facts: facts.map(({ fact }) => fact),
+      parts: facts.map(({ fact: [k, v], keys }) => ({ keys, text: k ? `${k} ${v}` : v })),
+      sep: " · ",
+    });
+  line("physics", "timing", PHYSICS_FIRST.filter(([k]) => physics[k] !== undefined && k !== "magnetic_field_strength").map(([k, name, unit]) => ({ keys: [k], text: `${name ? `${name} ` : ""}${physWords(physics[k])}${unit}` })), "  ");
   const shown = new Set([...TEXT_FIRST.map(([k]) => k), "sequence_variant", "mr_acquisition_type", "scan_options"]);
-  const more = Object.entries(texts).filter(([k]) => !shown.has(k));
-  if (more.length > 0) out.push({ key: "texts", label: "more", value: more.map(([k, v]) => `${TEXT_MORE[k] ?? k.replace(/_/g, " ")} ${v}`).join(" · ") });
+  line(
+    "texts",
+    "more",
+    Object.entries(texts)
+      .filter(([k]) => !shown.has(k))
+      .map(([k, v]) => {
+        const name = `${TEXT_MORE[k] ?? k.replace(/_/g, " ")} `;
+        return { keys: [k], text: `${name}${v}`, at: name.length };
+      }),
+    " · ",
+    true,
+  );
   const named = new Set([...PHYSICS_FIRST.map(([k]) => k), ...PHYSICS_SECOND]);
-  const rest = Object.entries(physics).filter(([k]) => !named.has(k));
-  if (rest.length > 0) out.push({ key: "physics_more", label: "more", value: rest.map(([k, v]) => `${k.replace(/_/g, " ")} ${physWords(v)}`).join(" · ") });
+  line("physics_more", "more", Object.entries(physics).filter(([k]) => !named.has(k)).map(([k, v]) => ({ keys: [k], text: `${k.replace(/_/g, " ")} ${physWords(v)}` })), " · ");
   return out;
 }
 
@@ -858,6 +993,196 @@ export function verifyWords(s: Suggestion): string {
 
 /** The one line a verify screen says of the planted values (spec 12.3): that they exist, never where or how many. */
 export const PLANTED_WORDS = "Some items carry a planted wrong value: check each axis.";
+
+// ---------------------------------------------------------------- the reason on a verify item (record 58 P1 as amended 2026-12-12)
+
+/** What a reason's Read line says where no rule decided the axis and the pack's default gave the value. */
+export const DEFAULT_WORDS = "no rule decided this axis: the pack's default";
+
+/** What an axis A and B differ on says on its row while it is open: its reasons are each side's, above. */
+export const OPEN_AB_WORDS = "open: A or B above";
+
+/** One labelled line of a reason, in the order they are drawn: Read, Rule, Said, Means. */
+export interface ReasonLine {
+  label: "Read" | "Rule" | "Said" | "Means";
+  text: string;
+  /** The Read line's header facts, `name value` joined, and the words matched after them. */
+  facts?: string;
+  words?: string;
+  /** The Read line of a value the pack's default gave: its words alone, no facts. */
+  byDefault?: boolean;
+  /** The Means line's whole text, where the line is its first sentence. */
+  whole?: string | null;
+}
+
+/**
+ * A reason's lines, each only where it has something to say: Read (the
+ * facts as `name value` joined by ` · `, then the words matched; where the
+ * pack's default gave the value, that and no facts), Rule (the rule's own
+ * sentence), Said (someone's own words) and Means (the first sentence of the
+ * meaning, the whole of it a hover or a focus away). An entry with nothing
+ * else says what its value means alone. Drawn from the entry's contents and
+ * nothing else, so a planted value's reason reads as a true one's.
+ */
+export function reasonLines(r: Reason): ReasonLine[] {
+  const out: ReasonLine[] = [];
+  if (r.byDefault) out.push({ label: "Read", text: DEFAULT_WORDS, byDefault: true });
+  else {
+    const facts = r.facts.map((f) => (f.name ? `${f.name} ${f.value}` : f.value)).join(" · ");
+    const words = r.words.length > 0 ? `words ${r.words.map((w) => `"${w}"`).join(", ")}` : "";
+    if (facts !== "" || words !== "") out.push({ label: "Read", text: [facts, words].filter((x) => x !== "").join(" · "), facts, words });
+  }
+  if (r.rule) out.push({ label: "Rule", text: r.rule });
+  if (r.said) out.push({ label: "Said", text: r.said });
+  if (r.means) out.push({ label: "Means", text: r.means, whole: r.meansWhole });
+  return out;
+}
+
+/** The one line the compact reader shows of a reason: the Rule line, else the default line, else Said, else Means; the rest are a hover or a focus away. */
+export function compactLine(lines: ReasonLine[]): ReasonLine | null {
+  return lines.find((l) => l.label === "Rule") ?? lines.find((l) => l.byDefault === true) ?? lines.find((l) => l.label === "Said") ?? lines.find((l) => l.label === "Means") ?? lines[0] ?? null;
+}
+
+/** Whether two values of an axis are the same answer: a set in any order, an empty set as none. */
+export const sameValue = (a: AxisValue | undefined, b: AxisValue | undefined): boolean => same(a, b);
+
+/** A reason as drawn, with the id the header's marks know it by (`axis#n`, its place in the axis's list). */
+export interface PlacedReason {
+  id: string;
+  axis: string;
+  reason: Reason;
+}
+
+/**
+ * Where a verify item's reasons are drawn: under each asked axis's row, and
+ * on an axis A and B differ on, each side's own under that side's value (the
+ * door's two entries in the order of `ab`, else the one made for the side's
+ * value). An axis the reasons do not speak of has none.
+ */
+export function reasonPlaces(axes: string[], reasons: Record<string, Reason[]> | null | undefined, s: Pick<Suggestion, "differ" | "sides"> | null): { rows: Record<string, PlacedReason[]>; sides: [PlacedReason[], PlacedReason[]] | null } {
+  const rows: Record<string, PlacedReason[]> = {};
+  const sides: [PlacedReason[], PlacedReason[]] | null = s?.sides ? [[], []] : null;
+  for (const axis of axes) {
+    const list = (reasons?.[axis] ?? []).map((reason, n) => ({ id: `${axis}#${n}`, axis, reason }));
+    if (list.length === 0) continue;
+    if (sides && s?.sides && s.differ.includes(axis)) {
+      for (const i of [0, 1] as const) {
+        const own = list.length === 2 ? list[i] : list.find((p) => same(p.reason.value, s.sides![i][axis]));
+        if (own) sides[i].push(own);
+      }
+    } else rows[axis] = list;
+  }
+  return { rows, sides };
+}
+
+/** An evidence line's name for a header field, where the header block and the whole header call it otherwise. */
+const FACT_FIELD: Record<string, string> = { text_sequence_name: "sequence_name", acquisition_type_filled: "mr_acquisition_type", field_strength_normalized: "magnetic_field_strength" };
+
+/** The header fields a set of reasons read, as the header block and the whole header key them; a value the pack's default gave shows no facts and marks none. */
+export function factFields(reasons: Reason[]): Set<string> {
+  const out = new Set<string>();
+  for (const r of reasons) {
+    if (r.byDefault) continue;
+    for (const f of r.facts) {
+      out.add(f.key);
+      if (FACT_FIELD[f.key]) out.add(FACT_FIELD[f.key]);
+    }
+  }
+  return out;
+}
+
+/** The words a set of reasons matched in the file's text, each once; a value the pack's default gave matched none. */
+export function reasonWords(reasons: Reason[]): string[] {
+  const out: string[] = [];
+  for (const r of reasons) if (!r.byDefault) for (const w of r.words) if (!out.includes(w)) out.push(w);
+  return out;
+}
+
+/**
+ * What a verify item's shown reasons read, marked in the header: the
+ * fields of their facts and the words they matched, every one faint, and
+ * those of the axis in focus (the row or A/B side being answered or under
+ * the pointer) bright.
+ */
+export interface HeaderMarks {
+  faint: Set<string>;
+  bright: Set<string>;
+  words: { faint: string[]; bright: string[] };
+}
+
+/** What the rules' text match reads as a space: white space and the separators a name is written with. */
+const SEPARATORS = new Set(["_", "-", ".", "/", "\\", "(", ")", "[", "]", ",", ";", ":", "^", "="]);
+
+/**
+ * A text as the rules' text match reads it, one character for one, so an
+ * index in it is an index in the text: lower case, and every separator a
+ * space. A character whose lower case is longer stays as it is.
+ */
+export function foldWords(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (SEPARATORS.has(c) || /\s/u.test(c)) out += " ";
+    else {
+      const l = c.toLowerCase();
+      out += l.length === 1 ? l : c;
+    }
+  }
+  return out;
+}
+
+/**
+ * Every place a matched word stands in a text, from `from` on, as [start,
+ * end) in the text's own characters: the same letters in any case, a
+ * separator or a space for each separator or space. Nothing near is taken
+ * for it: where the text does not hold the word so, there is no place.
+ */
+export function wordSpans(text: string, word: string, from = 0): [number, number][] {
+  const w = foldWords(word.trim());
+  if (w.trim() === "") return [];
+  const t = foldWords(text);
+  const out: [number, number][] = [];
+  for (let i = t.indexOf(w, from); i >= 0; i = t.indexOf(w, i + 1)) out.push([i, i + w.length]);
+  return out;
+}
+
+/** A run of a header text as drawn: unmarked (0), marked faint (1) or bright (2). */
+export interface MarkedPiece {
+  text: string;
+  mark: 0 | 1 | 2;
+}
+
+/**
+ * A text cut into runs by its marks: all of it at `base` (its field read as
+ * a fact), and every place a word stands from `from` on faint, or bright for
+ * a word of the axis in focus; the brighter wins where marks meet.
+ */
+export function markedPieces(text: string, words: { faint: string[]; bright: string[] }, base: 0 | 1 | 2 = 0, from = 0): MarkedPiece[] {
+  const state: (0 | 1 | 2)[] = Array.from({ length: text.length }, () => base);
+  const lift = (list: string[], to: 1 | 2) => {
+    for (const w of list) for (const [a, b] of wordSpans(text, w, from)) for (let i = a; i < b; i++) if (state[i] < to) state[i] = to;
+  };
+  lift(words.faint, 1);
+  lift(words.bright, 2);
+  const out: MarkedPiece[] = [];
+  for (let i = 0; i < text.length; ) {
+    let j = i + 1;
+    while (j < text.length && state[j] === state[i]) j++;
+    out.push({ text: text.slice(i, j), mark: state[i] });
+    i = j;
+  }
+  return out;
+}
+
+/** How a header field is marked as a fact: bright where the axis in focus read it, faint where a shown reason did, else not. */
+export function fieldMark(keys: string[], marks: HeaderMarks): 0 | 1 | 2 {
+  return keys.some((k) => marks.bright.has(k)) ? 2 : keys.some((k) => marks.faint.has(k)) ? 1 : 0;
+}
+
+/** A header line's piece as drawn: its field's mark over the whole of it, and on a line of the file's text the words, in the field's own words. */
+export function partPieces(part: HeaderPart, texts: boolean, marks: HeaderMarks): MarkedPiece[] {
+  return markedPieces(part.text, texts ? marks.words : { faint: [], bright: [] }, fieldMark(part.keys, marks), part.at ?? 0);
+}
 
 /** Whether every asked axis is filled in, so Enter alone answers. */
 export function complete(q: Question, g: Given): boolean {

@@ -56,9 +56,9 @@ import { AxisRows, blank, CompactRows, FormFields, FreeText, Handoff, PickStacks
 import { BatchView, type BatchViewProps } from "./Batches";
 import type { AxisValue as BatchAxisValue } from "../review/asked";
 import type { AskedCandidate } from "../review/asked";
-import { acceptPlan, baselineOf, batchKey, batchValueWords, CANDIDATE_KEYS, changesOf, chosenCandidate, Clock, deriveValue, derivedWords, givenOf, NO_PACE, paced, Prefetcher, suggestionOf, takeCandidate, upcoming, verifySuggestionOf, verifyWords, chosenSide, PLANTED_WORDS, type AxisLine, type Batch, type HeaderLine, type Order, type Pace, type Reading, type Suggestion } from "./reader";
+import { acceptPlan, baselineOf, batchKey, batchValueWords, CANDIDATE_KEYS, changesOf, chosenCandidate, Clock, deriveValue, derivedWords, factFields, givenOf, NO_PACE, OPEN_AB_WORDS, paced, Prefetcher, reasonPlaces, reasonWords, sameValue, suggestionOf, takeCandidate, upcoming, verifySuggestionOf, verifyWords, chosenSide, PLANTED_WORDS, type AxisLine, type Batch, type HeaderLine, type HeaderMarks, type Order, type Pace, type Reading, type Reason, type Suggestion } from "./reader";
 import { acceptBatch, batchesFor, claimIn, deriveAsked, deriveDoor, Deriver, headerDoorOf, headerFor, hintOf, nextOf, prefetchOn, R48, readingFor, valueOrderServed } from "./readerDoors";
-import { AbBar, ComboSearch, DerivedLine, EvidenceLines, HeaderBlock, HeaderDoors, HeaderDrawer, headerLinesOf, OrderToggle, PaceCount, SuggestionBar } from "./ReaderParts";
+import { AbBar, ComboSearch, DerivedLine, EvidenceLines, HeaderBlock, HeaderDoors, HeaderDrawer, headerLinesOf, OrderToggle, PaceCount, ReasonLines, SuggestionBar } from "./ReaderParts";
 import { combinationsOf, seedsOf, settle, takeCombo, vocabularyOf, type Combination, type Settled } from "./lookup";
 import { StackView } from "./StackView";
 import { abServed, isAb } from "./ab";
@@ -642,6 +642,7 @@ export function Workspace({ caps, id, role, query }: { caps: Capabilities; id: s
       onMine={campaign && served(caps, AMEND) ? () => setMineOpen(true) : undefined}
       mine={mineOpen ? <MyAnswers caps={caps} campaign={campaign} values={rows.length === 1 ? rows[0].values : []} back="rate" onClose={() => setMineOpen(false)} /> : null}
       lines={reading?.lines ?? null}
+      reasons={reading?.reasons ?? null}
       pack={reading?.pack ?? null}
       suggestion={suggestion}
       verify={verify}
@@ -737,6 +738,8 @@ export interface WorkspaceBodyProps {
   onAgain: () => void;
   /** The reader (record 48 R1): the evidence one line per axis, where it was read, beside the picture (record 55 H5). */
   lines?: AxisLine[] | null;
+  /** Record 58 P1 as amended 2026-12-12: a verify item's reasons per asked axis, where the why door sends them. */
+  reasons?: Record<string, Reason[]> | null;
   /** The pack and version that judged the stack, where the why door names them. */
   pack?: string | null;
   /** The answer filled in and the candidates where the systems differ. */
@@ -891,8 +894,42 @@ function ReaderOne(p: Drawn) {
   const blind = p.blind === true || holding?.item.blind === true;
   const compact = compactRows(p.rows);
   const lines = p.lines ?? [];
-  const evidence = !blind && lines.length > 0;
+  // a verify item never shows the rules' evidence lines, which would name a rule and give a planted value away (record 58 P1)
+  const evidence = !blind && lines.length > 0 && !p.verify;
   const size = p.rowsView ?? "expanded";
+  // record 58 P1 as amended 2026-12-12: the reasons under each asked axis and each side of an A/B axis, never on a blind item
+  const places = useMemo(() => (!blind && p.reasons ? reasonPlaces(p.rows.map((r) => r.axis), p.reasons, p.suggestion ?? null) : null), [blind, p.reasons, p.rows, p.suggestion]);
+  const drawn = useMemo(() => (places ? [...Object.values(places.rows).flat(), ...(places.sides ? [...places.sides[0], ...places.sides[1]] : [])] : []), [places]);
+  // the axis in focus: the row or A/B side being answered (the keyboard's focus) or under the pointer, whichever moved last
+  const [focusOn, setFocusOn] = useState<{ hover: string[] | null; focus: string[] | null; by: "hover" | "focus" }>({ hover: null, focus: null, by: "focus" });
+  const hot = focusOn.by === "hover" ? (focusOn.hover ?? focusOn.focus) : (focusOn.focus ?? focusOn.hover);
+  const marks = useMemo<HeaderMarks | null>(() => {
+    if (drawn.length === 0) return null;
+    const all = drawn.map((x) => x.reason);
+    const lit = drawn.filter((x) => hot?.includes(x.id)).map((x) => x.reason);
+    return { faint: factFields(all), bright: factFields(lit), words: { faint: reasonWords(all), bright: reasonWords(lit) } };
+  }, [drawn, hot]);
+  const idsAt = (t: EventTarget | null): string[] | null => {
+    if (!(t instanceof Element)) return null;
+    const side = t.closest("[data-reason-ids]")?.getAttribute("data-reason-ids");
+    if (side) return side.split(" ");
+    const axis = t.closest(".axis-row[aria-label]")?.getAttribute("aria-label");
+    const ids = axis ? drawn.filter((x) => x.axis === axis).map((x) => x.id) : [];
+    return ids.length > 0 ? ids : null;
+  };
+  const sameIds = (a: string[] | null, b: string[] | null) => (a === null ? b === null : b !== null && a.join(" ") === b.join(" "));
+  const chosenNow = chosenOf(q, p.settled?.given ?? p.given);
+  const under = places
+    ? (axis: string): ReactNode => {
+        const v = chosenNow[axis];
+        const own = places.rows[axis];
+        // the lines belong to the value filled in: once another is chosen, they stay, as the proposed value's
+        if (own) return own.map((x) => <ReasonLines key={x.id} r={x.reason} compact={size === "compact"} stale={!sameValue(x.reason.value, v === undefined ? "" : v)} />);
+        const open = v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+        if (places.sides && open && (p.suggestion?.differ ?? []).includes(axis)) return <p className="reason-open">{OPEN_AB_WORDS}</p>;
+        return null;
+      }
+    : undefined;
   return (
     <section className={`data campaign-rate reader-one reader-${size}`} data-reader-size={size}>
       <div className="reader-head">
@@ -934,7 +971,28 @@ function ReaderOne(p: Drawn) {
           <div className="rate-picture">
             {holding.item.stack_id !== null ? <StackView stack={holding.item.stack_id} view={p.view ?? "planes"} onView={p.onView} keys /> : <p className="meta">{itemWords(holding.item)}: a session, answered from its stacks below.</p>}
           </div>
-          <div className="rate-side" data-reader-panel="">
+          <div
+            className="rate-side"
+            data-reader-panel=""
+            onMouseOver={
+              places
+                ? (e) => {
+                    const ids = idsAt(e.target);
+                    setFocusOn((f) => (sameIds(f.hover, ids) ? f : { ...f, hover: ids, by: "hover" }));
+                  }
+                : undefined
+            }
+            onMouseLeave={places ? () => setFocusOn((f) => (f.hover === null ? f : { ...f, hover: null })) : undefined}
+            onFocus={
+              places
+                ? (e) => {
+                    const ids = idsAt(e.target);
+                    setFocusOn((f) => (sameIds(f.focus, ids) && f.by === "focus" ? f : { ...f, focus: ids, by: "focus" }));
+                  }
+                : undefined
+            }
+            onBlur={places ? () => setFocusOn((f) => (f.focus === null ? f : { ...f, focus: null })) : undefined}
+          >
             <ItemLine {...p}>
               {q.kind === "axes" && compact && p.combos && p.onCombo && <ComboSearch combos={p.combos} vocab={vocabularyOf(q)} axes={p.rows.map((r) => r.axis)} inputRef={p.comboRef} onTake={p.onCombo} />}
               <HeaderDoors whole={p.headerWhole ?? false} onWhole={p.onHeader} />
@@ -945,12 +1003,12 @@ function ReaderOne(p: Drawn) {
                 {PLANTED_WORDS}
               </p>
             )}
-            {!blind && p.suggestion && p.suggestion.sides && <AbBar s={p.suggestion} chosen={chosenSide(p.suggestion, p.given)} onChoose={(i) => p.onCandidate?.(p.suggestion!.offered[i])} busy={p.busy} />}
+            {!blind && p.suggestion && p.suggestion.sides && <AbBar s={p.suggestion} chosen={chosenSide(p.suggestion, p.given)} onChoose={(i) => p.onCandidate?.(p.suggestion!.offered[i])} busy={p.busy} reasons={places?.sides ?? null} compact={size === "compact"} />}
             {!blind && p.suggestion && !p.suggestion.sides && <SuggestionBar s={p.suggestion} chosen={chosenCandidate(q, p.suggestion.offered, p.given)} onChoose={(x) => p.onCandidate?.(x)} busy={p.busy} words={p.verify ? verifyWords(p.suggestion) : null} />}
-            <HeaderBlock lines={p.headerLines ?? []} flat={p.header ?? []} brief={size === "compact" || (!blind && (p.suggestion?.offered.length ?? 0) > 0)} />
+            <HeaderBlock lines={p.headerLines ?? []} flat={p.header ?? []} brief={size === "compact" || (!blind && (p.suggestion?.offered.length ?? 0) > 0)} marks={marks} />
             {evidence && <EvidenceLines lines={lines} full={size === "expanded"} pack={p.pack ?? null} />}
             <Adjudicate {...p} />
-            <Renderer {...p} item={holding.item} assignment={holding.assignment.id} />
+            <Renderer {...p} item={holding.item} assignment={holding.assignment.id} under={under} />
             {p.derived !== undefined && <DerivedLine words={p.derived} />}
             {p.pending !== null && (
               <p className="meta pending" title={p.pending}>
@@ -970,7 +1028,7 @@ function ReaderOne(p: Drawn) {
                 <KeyList rows={p.rows.length} compact={compact} combos={q.kind === "axes" && compact} reader verify={p.verify ?? false} candidates={(p.suggestion?.differ.length ?? 0) > 0 ? (p.suggestion?.offered.length ?? 0) : 0} batches={p.batchesOffered ?? false} cantTell={cantTellOf(q) !== null ? p.rows.length : 0} unsure={unsureOf(q)} header={p.headerWhole ?? false} view />
               </div>
             )}
-            {p.headerDrawer && <HeaderDrawer doc={p.headerDrawer.doc} failed={p.headerDrawer.failed} onClose={() => p.onHeaderClose?.()} />}
+            {p.headerDrawer && <HeaderDrawer doc={p.headerDrawer.doc} failed={p.headerDrawer.failed} onClose={() => p.onHeaderClose?.()} marks={marks} />}
           </div>
         </div>
       )}
@@ -1143,7 +1201,7 @@ function HintLines({ hints }: { hints: Hint[] }) {
   );
 }
 
-function Renderer(p: WorkspaceBodyProps & { item: Item; assignment: number }) {
+function Renderer(p: WorkspaceBodyProps & { item: Item; assignment: number; under?: (axis: string) => ReactNode }) {
   const q = p.campaign.question;
   const g = p.given;
   switch (q.kind) {
@@ -1163,6 +1221,7 @@ function Renderer(p: WorkspaceBodyProps & { item: Item; assignment: number }) {
               onCantTell={(axis) => p.onGiven(givenCantTell(q, g, axis))}
               onChoose={(axis, value) => p.onGiven(choose(q, g, p.rows.find((r) => r.axis === axis)!, value))}
               onNone={(axis) => p.onGiven(givenNone(g, axis))}
+              under={p.under}
             />
             {illegal(q, p.settled?.given ?? g) && <p className="warn one-line" title={illegal(q, p.settled?.given ?? g) ?? undefined}>The pack does not allow this: {illegal(q, p.settled?.given ?? g)}.</p>}
             <HintLines hints={hintsNow(q, p.settled?.given ?? g)} />
@@ -1179,6 +1238,7 @@ function Renderer(p: WorkspaceBodyProps & { item: Item; assignment: number }) {
             onCantTell={(axis) => p.onGiven(givenCantTell(q, g, axis))}
             onChoose={(axis, value) => p.onGiven(choose(q, g, p.rows.find((r) => r.axis === axis)!, value))}
             onNone={(axis) => p.onGiven(givenNone(g, axis))}
+            under={p.under}
           />
           {illegal(q, g) && <p className="warn">The pack does not allow this: {illegal(q, g)}.</p>}
           <HintLines hints={hintsNow(q, g)} />

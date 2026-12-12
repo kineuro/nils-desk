@@ -5,7 +5,7 @@
 // the app that makes it. Each is a controlled component: the workspace holds
 // what is given and sends it; a renderer only shows and changes it.
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Json } from "../ask/client";
 import type { Capabilities } from "../capabilities";
 import { cantTellKeyOf, formFields, keyOf, type FormSchema, type Given, type Item, type Question } from "./client";
@@ -38,10 +38,13 @@ export function AxisRows({
   onChoose,
   onNone,
   onCantTell,
+  under,
 }: {
   rows: Row[];
   chosen: Record<string, string | string[] | null>;
   marks?: Marks;
+  /** What a row shows below its values, where anything (record 58 P1 as amended 2026-12-12: a verify item's reason for the value filled in). */
+  under?: (axis: string) => ReactNode;
   /** Offer "none" on each row: an axes answer names every axis, and none says it has no value here. */
   none?: boolean;
   /** Offer "can't tell" on each row (record 48), with the question's word for it; null where the engine does not take it. */
@@ -88,6 +91,7 @@ export function AxisRows({
                 <CantTellButton on={on === cantTell} k={cantTellKeyOf(n)} who={marks[r.axis]?.[cantTell] ?? []} onClick={() => onCantTell?.(r.axis)} />
               )}
             </span>
+            <Under node={under?.(r.axis)} />
           </div>
         );
       })}
@@ -115,7 +119,8 @@ const NOTHING_SETTLED: RowsSettled = { implied: {}, excluded: {}, noneExcluded: 
  * choosing, Escape leaves. A short vocabulary is drawn whole in small
  * chips; a long one shows what is chosen and lists its matches only while
  * it is being typed into. Can't tell keeps its home-row key, none is typed
- * or clicked.
+ * or clicked. Where a row's reason has more behind it (a verify item), Tab
+ * stops on it before the next row.
  *
  * After the second real read the rows follow each other: a value another
  * choice implies is filled in and marked implied, held until that choice
@@ -140,10 +145,13 @@ export function CompactRows({
   onChoose,
   onNone,
   onCantTell,
+  under,
 }: {
   rows: Row[];
   /** Every row a find box (the compact view), not only the long ones. */
   find?: boolean;
+  /** What a row shows below its values, where anything (record 58 P1 as amended 2026-12-12: a verify item's reason for the value filled in). */
+  under?: (axis: string) => ReactNode;
   /** The answer as it stands, what is implied filled in. */
   chosen: Record<string, string | string[] | null>;
   marks?: Marks;
@@ -218,7 +226,10 @@ export function CompactRows({
     } else if (e.key === "Tab") {
       e.preventDefault();
       clear();
-      go(e.shiftKey ? Math.max(0, n - 1) : n + 1);
+      // a row's reason with more behind it (record 58 P1 as amended 2026-12-12) takes the focus before the next row, and Tab goes on from it
+      const more = e.shiftKey ? null : e.currentTarget.closest(".axis-row")?.querySelector<HTMLElement>(".axis-under [tabindex='0']");
+      if (more) more.focus();
+      else go(e.shiftKey ? Math.max(0, n - 1) : n + 1);
     } else if (e.key === "Escape") {
       e.preventDefault();
       clear();
@@ -364,11 +375,18 @@ export function CompactRows({
                 {found.length === 0 && <span className="meta">no name begins or holds “{t}”</span>}
               </span>
             )}
+            <Under node={under?.(r.axis)} />
           </div>
         );
       })}
     </div>
   );
+}
+
+/** A row's line below its values, where it has one. */
+function Under({ node }: { node: ReactNode }) {
+  if (node === null || node === undefined || node === false) return null;
+  return <div className="axis-under">{node}</div>;
 }
 
 function CantTellButton({ on, k, who, onClick }: { on: boolean; k: string | null; who: string[]; onClick: () => void }) {

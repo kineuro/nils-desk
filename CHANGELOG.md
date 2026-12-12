@@ -2,6 +2,12 @@
 
 All notable changes to the NILS desk are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta.
 
+## [Unreleased]
+
+### Added
+
+- A verify item says why each value is filled in (record 58 P1 as amended 2026-12-12). Under each asked axis's values stands the reason the engine sends for the value it filled in, as up to four labelled lines, each only where it has something: **Read**, the header facts the deciding rule read as `name value` (`TR 2300 · TI 900`) in the header's monospace, then the words it matched (`words "mprage"`), or `no rule decided this axis: the pack's default` where the pack's default gave the value; **Rule**, the rule's own sentence; **Said**, a person's own words; **Means**, the first sentence of what the value means, the whole of it on hover or keyboard focus. On an axis A and B differ on, each side shows its own lines under its value and the row says `open: A or B above`; neither side says whose it is. The compact reader (`H`) shows one line an axis (the Rule, else the default line, else Said, else Means) and the rest on hover or keyboard focus on it; Tab from a row's find box stops on a reason with more to show before the next row. The header block marks every fact a shown reason read and every place a word it matched stands in the file's text (in any case, a separator such as `_`, `-`, `.` or `/` read as a space, never a near match), faintly, and brightly those of the axis being answered or under the pointer; the whole header (`h`) marks them too. Once another value is chosen the lines stay, dimmed under `for the proposed value MPRAGE`. A planted value's reason is drawn as any other, no rule is ever named, and the rules' evidence lines stay off a verify item. Needs an engine whose why door sends `reasons`; with an older engine, or on an item read blind, the screen is what it was.
+
 ## [1.0.0-beta.18] - 2026-12-10
 
 The eighteenth desk beta: Review / Proposals leads with a card per run and accepts what a run proposed at or above a probability; the grid takes a run and a dataset from its address and writes corrections alone; a dataset's page says how many of its scans wait in Proposals. The run cards, the dataset choice and the waiting count need engine 1.0.0-beta.30; with an older engine the page is what it was.
