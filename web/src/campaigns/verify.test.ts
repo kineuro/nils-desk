@@ -4,13 +4,14 @@
 // pasted or uploaded text; the reading with A and B; the suggestion that
 // fills every asked axis and leaves the split axes to A or B, unlabelled;
 // the rows with the legal values first; the pace and results doors' names
-// and the catch against the bar.
+// and the catch against the bar; and since 2026-12-12 the reasons the item
+// gives for each value, read leniently and drawn from their contents alone.
 
 import { describe, expect, it } from "vitest";
-import { ASKED, PROPOSAL, QUESTION, READER_A, READER_B, RESULTS_VERIFY, STATS_VERIFY, WHY_VERIFY, WHY_VERIFY_AB } from "../../test/layout/reader.fixture";
+import { ASKED, PROPOSAL, QUESTION, READER_A, READER_B, REASON_MEMPRAGE, REASON_MPRAGE, REASONS_VERIFY, RESULTS_VERIFY, STATS_VERIFY, WHY_BLIND, WHY_VERIFY, WHY_VERIFY_AB, WHY_VERIFY_PLANTED } from "../../test/layout/reader.fixture";
 import type { Json } from "../ask/client";
 import { confusionRows, confusionWords, emptyDraft, makeBody, plantedBody, PURPOSE_WORDS, purposeOf, type Campaign, type Draft, type Given } from "./client";
-import { chosenSide, PLANTED_WORDS, readingOf, statsOf, suggestedValue, suggestionOf, takeCandidate, verifySuggestionOf, verifyWords } from "./reader";
+import { chosenSide, compactLine, DEFAULT_WORDS, factFields, headerLines, PLANTED_WORDS, readingOf, reasonLines, reasonPlaces, reasonsOf, sameValue, statsOf, suggestedValue, suggestionOf, takeCandidate, verifySuggestionOf, verifyWords } from "./reader";
 import { catchWords, nameOf, raterNames, resultsOf, type Results } from "./results";
 import { rowsOf, verifyRows } from "./workspace";
 
@@ -190,5 +191,165 @@ describe("the readers' names and the catch", () => {
     const c = { purpose: "verify", planted: { share: 0.1, count: 25, opened: false } } as unknown as Campaign;
     expect(purposeOf(c)).toBe("verify");
     expect(c.planted).toEqual({ share: 0.1, count: 25, opened: false });
+  });
+});
+
+describe("a verify item's reasons (record 58 P1 as amended 2026-12-12)", () => {
+  const why = WHY_VERIFY as unknown as Json;
+  const reasonsIn = (x: object) => readingOf({ ...why, reasons: x }).reasons!;
+  const READ_MPRAGE = 'MRAcquisitionType 3D · ScanningSequence GR\\IR · SequenceVariant SK\\SP\\MP · TI 900 · words "mprage"';
+
+  it("reads them per asked axis where the door sends them; null on an item read blind; absent from an engine before them", () => {
+    const r = readingOf(why);
+    expect(Object.keys(r.reasons!)).toEqual(ASKED);
+    expect(r.reasons!.technique).toEqual([
+      {
+        value: "MPRAGE",
+        facts: [
+          { key: "mr_acquisition_type", name: "MRAcquisitionType", value: "3D" },
+          { key: "scanning_sequence", name: "ScanningSequence", value: "GR\\IR" },
+          { key: "sequence_variant", name: "SequenceVariant", value: "SK\\SP\\MP" },
+          { key: "inversion_time", name: "TI", value: "900" },
+        ],
+        words: ["mprage"],
+        rule: REASON_MPRAGE.rule,
+        means: REASON_MPRAGE.means,
+        meansWhole: REASON_MPRAGE.means_whole,
+        said: null,
+        byDefault: false,
+      },
+    ]);
+    // a multi-valued axis's none is an empty set
+    expect(r.reasons!.modifier[0].value).toEqual([]);
+    // absent: an engine before the reasons draws as before
+    const { reasons: _absent, ...older } = WHY_VERIFY;
+    void _absent;
+    expect("reasons" in readingOf(older as unknown as Json)).toBe(false);
+    // null: an item read blind, as the door says it
+    expect(readingOf({ ...why, reasons: null }).reasons).toBeNull();
+    expect(reasonsOf("not reasons")).toBeNull();
+    // an item read blind keeps none, whatever came with it
+    expect(readingOf({ ...why, blind: true }).reasons).toBeUndefined();
+    expect(readingOf({ ...(WHY_BLIND as unknown as Json), reasons: REASONS_VERIFY }).reasons).toBeUndefined();
+  });
+
+  it("reads the two entries of an A/B axis in the order of ab, each under its own side, and the other axes under their rows", () => {
+    const r = readingOf(WHY_VERIFY_AB as unknown as Json);
+    expect(r.reasons!.technique.map((x) => x.value)).toEqual(["MPRAGE", "MEMPRAGE"]);
+    const s = verifySuggestionOf(QUESTION, r)!;
+    const placed = reasonPlaces(ASKED, r.reasons, s);
+    expect(placed.sides!.map((side) => side.map((p) => [p.id, p.reason.value]))).toEqual([[["technique#0", "MPRAGE"]], [["technique#1", "MEMPRAGE"]]]);
+    expect(Object.keys(placed.rows)).toEqual(ASKED.filter((a) => a !== "technique"));
+    // each side its own lines, with the labels the rows use; none says whose it is
+    expect(reasonLines(placed.sides![0][0].reason).map((l) => l.label)).toEqual(["Read", "Rule", "Means"]);
+    expect(reasonLines(placed.sides![1][0].reason).map((l) => [l.label, l.text])).toEqual([
+      ["Said", REASON_MEMPRAGE.said],
+      ["Means", REASON_MEMPRAGE.means],
+    ]);
+    // one entry on a split axis goes to the side whose value it was made for
+    expect(reasonPlaces(ASKED, { technique: [r.reasons!.technique[1]] }, s).sides!.map((x) => x.map((p) => p.reason.value))).toEqual([[], ["MEMPRAGE"]]);
+    // no A or B: every axis's under its row
+    const plain = readingOf(why);
+    const rows = reasonPlaces(ASKED, plain.reasons, verifySuggestionOf(QUESTION, plain));
+    expect(rows.sides).toBeNull();
+    expect(Object.keys(rows.rows)).toEqual(ASKED);
+    // nothing to place without reasons
+    expect(reasonPlaces(ASKED, undefined, null)).toEqual({ rows: {}, sides: null });
+  });
+
+  it("says the Read line as the facts then the words, then Rule, Said and Means, each only where it has something", () => {
+    const r = readingOf(why).reasons!;
+    expect(reasonLines(r.technique[0])).toEqual([
+      { label: "Read", text: READ_MPRAGE, facts: "MRAcquisitionType 3D · ScanningSequence GR\\IR · SequenceVariant SK\\SP\\MP · TI 900", words: 'words "mprage"' },
+      { label: "Rule", text: REASON_MPRAGE.rule },
+      { label: "Means", text: REASON_MPRAGE.means, whole: REASON_MPRAGE.means_whole },
+    ]);
+    expect(reasonLines(r.body_part[0]).map((l) => [l.label, l.text])).toEqual([
+      ["Read", 'words "HEAD"'],
+      ["Said", REASONS_VERIFY.body_part[0].said],
+      ["Means", REASONS_VERIFY.body_part[0].means],
+    ]);
+    // an entry with no facts, words, rule or words of anyone's, and no default: its meaning alone
+    expect(reasonLines(r.post_contrast[0])).toEqual([{ label: "Means", text: "No contrast agent was given before the scan.", whole: null }]);
+    // the one line compact shows: the Rule, else the pack's default, else Said, else Means
+    expect(compactLine(reasonLines(r.technique[0]))?.label).toBe("Rule");
+    expect(compactLine(reasonLines(r.provenance[0]))).toEqual({ label: "Read", text: DEFAULT_WORDS, byDefault: true });
+    expect(compactLine(reasonLines(r.body_part[0]))?.label).toBe("Said");
+    expect(compactLine(reasonLines(r.post_contrast[0]))?.label).toBe("Means");
+    expect(compactLine([])).toBeNull();
+  });
+
+  it("reads plain detail: no words matched and no one's own words, the facts and the sentences as at quasi", () => {
+    const [r] = reasonsIn({ technique: [{ ...REASON_MPRAGE, words: [], said: null }] }).technique;
+    expect([r.words, r.said]).toEqual([[], null]);
+    expect(reasonLines(r).map((l) => [l.label, l.text])).toEqual([
+      ["Read", "MRAcquisitionType 3D · ScanningSequence GR\\IR · SequenceVariant SK\\SP\\MP · TI 900"],
+      ["Rule", REASON_MPRAGE.rule],
+      ["Means", REASON_MPRAGE.means],
+    ]);
+    // words alone, no facts
+    expect(reasonLines({ ...r, facts: [], words: ["t1", "sag"] })[0].text).toBe('words "t1", "sag"');
+  });
+
+  it("reads default true, false and missing (missing is false); where it is true the Read line says the pack's default and shows and marks no facts", () => {
+    const base = REASONS_VERIFY.base[0];
+    const one = (x: object) => reasonsIn({ base: [x] }).base[0];
+    expect(one({ ...base, default: true }).byDefault).toBe(true);
+    expect(one({ ...base, default: false }).byDefault).toBe(false);
+    const { default: _d, ...seven } = base;
+    void _d;
+    expect(Object.keys(seven)).toEqual(["value", "facts", "words", "rule", "means", "means_whole", "said"]);
+    expect(one(seven).byDefault).toBe(false);
+    expect(one({ ...base, default: "yes" }).byDefault).toBe(false);
+    const d = one({ ...base, default: true });
+    expect(reasonLines(d)[0]).toEqual({ label: "Read", text: DEFAULT_WORDS, byDefault: true });
+    expect(reasonLines(d).some((l) => l.text.includes("TR 2300"))).toBe(false);
+    expect(factFields([d]).size).toBe(0);
+    expect(DEFAULT_WORDS).toBe("no rule decided this axis: the pack's default");
+  });
+
+  it("reads a planted item's entry as a true one: the same parts, drawn the same, nothing to tell it by", () => {
+    const truth = readingOf(why).reasons!.technique[0];
+    const planted = readingOf(WHY_VERIFY_PLANTED as unknown as Json).reasons!.technique[0];
+    expect(planted.value).toBe("MEMPRAGE");
+    expect(Object.keys(planted)).toEqual(Object.keys(truth));
+    expect(reasonLines(planted).map((l) => Object.keys(l))).toEqual(reasonLines(truth).map((l) => Object.keys(l)));
+    expect(reasonLines(planted).map((l) => l.label)).toEqual(reasonLines(truth).map((l) => l.label));
+    expect(compactLine(reasonLines(planted))?.label).toBe(compactLine(reasonLines(truth))?.label);
+    expect([...factFields([planted])]).toEqual([...factFields([truth])]);
+  });
+
+  it("leaves out an entry whose value it cannot read and a fact without a key or a value; a number is said as text, a missing name by the header's word", () => {
+    const r = reasonsIn({
+      base: [{ ...REASONS_VERIFY.base[0], value: 3 }, { ...REASONS_VERIFY.base[0], facts: [{ key: "repetition_time", value: 2300 }, { name: "TE", value: "3" }, { key: "echo_time", name: "TE", value: "" }, "odd"] }],
+      technique: "not a list",
+    });
+    expect(r.base).toHaveLength(1);
+    expect(r.base[0].facts).toEqual([{ key: "repetition_time", name: "TR", value: "2300" }]);
+    expect("technique" in r).toBe(false);
+  });
+
+  it("marks by the header's own keys, an evidence line's name for a field as the header's, and finds each piece's fields on the header block's lines", () => {
+    const r = readingOf(why).reasons!;
+    expect([...factFields([r.technique[0], r.base[0]])].sort()).toEqual(["acquisition_contrast", "flip_angle", "inversion_time", "mr_acquisition_type", "repetition_time", "scanning_sequence", "sequence_variant"]);
+    const named = factFields([{ ...r.base[0], facts: [{ key: "text_sequence_name", name: "SequenceName", value: "tfl3d1" }, { key: "acquisition_type_filled", name: "MRAcquisitionType", value: "3D" }, { key: "field_strength_normalized", name: "field", value: "3" }] }]);
+    expect([...named].sort()).toEqual(["acquisition_type_filled", "field_strength_normalized", "magnetic_field_strength", "mr_acquisition_type", "sequence_name", "text_sequence_name"]);
+    const lines = headerLines(readingOf(why).texts, readingOf(why).physics);
+    const keysOf = (label: string) => lines.find((l) => l.label === label)!.parts!.map((p) => p.keys);
+    expect(keysOf("sequence")).toEqual([["sequence_name"], ["sequence_variant"]]);
+    expect(keysOf("scanning")).toEqual([["scanning_sequence"], ["mr_acquisition_type"], ["scan_options"]]);
+    expect(keysOf("timing")).toEqual([["repetition_time"], ["echo_time"], ["inversion_time"], ["flip_angle"], ["echo_train_length"], ["pixel_bandwidth"]]);
+    expect(keysOf("geometry")).toEqual([["n_slices"], ["orientation"], ["slice_thickness"], ["spacing_between_slices"], ["pixel_spacing"], ["acquisition_matrix"], ["magnetic_field_strength"], ["manufacturer", "manufacturer_model_name"]]);
+    // a line's words are its pieces' joined, as they were
+    for (const l of lines) expect(l.parts!.map((p) => p.text).join(l.sep)).toBe(l.value);
+  });
+
+  it("says whether a value is the one a reason was made for: a set in any order, an empty set as none", () => {
+    expect(sameValue(["FatSat", "IR"], ["IR", "FatSat"])).toBe(true);
+    expect(sameValue([], null)).toBe(true);
+    expect(sameValue("MPRAGE", "MEMPRAGE")).toBe(false);
+    expect(sameValue("MPRAGE", "")).toBe(false);
+    expect(sameValue("MPRAGE", "cant_tell")).toBe(false);
+    void PROPOSAL;
   });
 });

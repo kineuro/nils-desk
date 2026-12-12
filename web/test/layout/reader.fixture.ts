@@ -214,11 +214,87 @@ export const PROPOSAL: Record<string, string | string[]> = { provenance: "RawRec
 /** What the campaign door says of the planted values: the share, the count, and that the list is still sealed. */
 export const PLANTED = { share: 0.1, count: 25, opened: false };
 
-/** A verify item's why door: the item read in the open, with the proposal on every asked axis. */
-export const WHY_VERIFY = { ...WHY_SEEN, suggested: PROPOSAL };
+/**
+ * A verify item's reasons (record 58 P1 as amended 2026-12-12), as the why
+ * door sends them per asked axis, every entry with the same eight parts: the
+ * header facts the deciding clause read, the words it matched, the rule's
+ * own sentence, the value's meaning (its first sentence, and the whole where
+ * longer), someone's own words, and whether the pack's default gave the
+ * value. One fact here (`acquisition_contrast`) names no line of the header
+ * block. Every sentence is made up in the pack's manner.
+ */
+const MEANS_MPRAGE = "Magnetisation-prepared rapid gradient echo: a 3D inversion-prepared spoiled gradient echo.";
+const MEANS_MEMPRAGE = "Multi-echo MPRAGE: an MPRAGE read out at several echoes, usually combined.";
 
-/** The same, where two sources disagree on the technique: A and B, unlabelled, on that axis alone. */
-export const WHY_VERIFY_AB = { ...WHY_VERIFY, ab: [{ technique: "MPRAGE" }, { technique: "MEMPRAGE" }] };
+export const REASON_MPRAGE = {
+  value: "MPRAGE",
+  facts: [
+    { key: "mr_acquisition_type", name: "MRAcquisitionType", value: "3D" },
+    { key: "scanning_sequence", name: "ScanningSequence", value: "GR\\IR" },
+    { key: "sequence_variant", name: "SequenceVariant", value: "SK\\SP\\MP" },
+    { key: "inversion_time", name: "TI", value: "900" },
+  ],
+  words: ["mprage"],
+  rule: "an inversion-prepared 3D spoiled gradient echo named MPRAGE is an MPRAGE",
+  means: MEANS_MPRAGE,
+  means_whole: `${MEANS_MPRAGE} The inversion before each readout train gives the grey and white matter contrast a T1-weighted volume is read for.`,
+  said: null,
+  default: false,
+};
+
+/** Side B's reason on the technique: someone's own words and the value's meaning, no facts and no rule. */
+export const REASON_MEMPRAGE = {
+  value: "MEMPRAGE",
+  facts: [],
+  words: [],
+  rule: null,
+  means: MEANS_MEMPRAGE,
+  means_whole: `${MEANS_MEMPRAGE} The echoes are kept apart or averaged into one image.`,
+  said: "A 3D gradient echo with an inversion pulse; the short echo time suggests several echoes were combined.",
+  default: false,
+};
+
+/** A planted technique's reason: the axis's own facts and words, the sentence of a rule that sets the planted value, its meaning, no one's words. */
+export const REASON_PLANTED = { ...REASON_MPRAGE, value: "MEMPRAGE", rule: "a multi-echo inversion-prepared 3D gradient echo is a multi-echo MPRAGE", means: MEANS_MEMPRAGE, means_whole: REASON_MEMPRAGE.means_whole };
+
+const NO_VALUE = "No value is given for this axis.";
+
+export const REASONS_VERIFY = {
+  provenance: [{ value: "RawRecon", facts: [], words: [], rule: null, means: "The scanner's ordinary reconstruction of what it acquired: most scans.", means_whole: null, said: null, default: true }],
+  technique: [REASON_MPRAGE],
+  modifier: [{ value: [], facts: [], words: [], rule: null, means: NO_VALUE, means_whole: null, said: null, default: true }],
+  construct: [{ value: [], facts: [], words: [], rule: null, means: NO_VALUE, means_whole: null, said: null, default: true }],
+  base: [
+    {
+      value: "T1w",
+      facts: [
+        { key: "scanning_sequence", name: "ScanningSequence", value: "GR\\IR" },
+        { key: "inversion_time", name: "TI", value: "900" },
+        { key: "repetition_time", name: "TR", value: "2300" },
+        { key: "flip_angle", name: "FlipAngle", value: "9" },
+        { key: "acquisition_contrast", name: "acquisition_contrast", value: "T1" },
+      ],
+      words: [],
+      rule: "an inversion-prepared gradient echo inverted under 1,200 ms before excitation is T1-weighted",
+      means: "T1-weighted.",
+      means_whole: null,
+      said: null,
+      default: false,
+    },
+  ],
+  body_part: [{ value: "brain", facts: [], words: ["HEAD"], rule: null, means: "The brain: the head above the skull base.", means_whole: null, said: "Whole head in view on the sagittal plane; nothing below the skull base.", default: false }],
+  // an entry with nothing but its meaning
+  post_contrast: [{ value: "not_given", facts: [], words: [], rule: null, means: "No contrast agent was given before the scan.", means_whole: null, said: null, default: false }],
+};
+
+/** A verify item's why door: the item read in the open, with the proposal on every asked axis and the reasons for it. */
+export const WHY_VERIFY = { ...WHY_SEEN, suggested: PROPOSAL, reasons: REASONS_VERIFY };
+
+/** The same, where two sources disagree on the technique: A and B, unlabelled, on that axis alone, each side with its own reason. */
+export const WHY_VERIFY_AB = { ...WHY_VERIFY, ab: [{ technique: "MPRAGE" }, { technique: "MEMPRAGE" }], reasons: { ...REASONS_VERIFY, technique: [REASON_MPRAGE, REASON_MEMPRAGE] } };
+
+/** A planted item: the technique's proposal replaced by a wrong value, whose reason is drawn as any other. */
+export const WHY_VERIFY_PLANTED = { ...WHY_VERIFY, suggested: { ...PROPOSAL, technique: "MEMPRAGE" }, reasons: { ...REASONS_VERIFY, technique: [REASON_PLANTED] } };
 
 /** Two readers' sign-in subjects, long codes as a provider gives them, and the account names the doors give beside them. Made up. */
 export const READER_A = "7f3a9c2e-0b1d-4e6f-8a21-5c9d3e7b1a40";
@@ -353,7 +429,7 @@ export interface Asked {
  * reader's tests. `derive` and `header` false answer 404, as an engine
  * before them; `why` false serves no text or physics.
  */
-export function fakeEngine(opts: { derive?: boolean; header?: boolean; texts?: boolean; seen?: boolean; combos?: boolean; axis?: boolean; suggest?: string; hideHeader?: boolean; purpose?: string; verify?: boolean | "ab"; closed?: boolean; log?: Asked[] } = {}): typeof fetch {
+export function fakeEngine(opts: { derive?: boolean; header?: boolean; texts?: boolean; seen?: boolean; combos?: boolean; axis?: boolean; suggest?: string; hideHeader?: boolean; purpose?: string; verify?: boolean | "ab"; why?: object; closed?: boolean; log?: Asked[] } = {}): typeof fetch {
   const { derive = true, header = true, texts = true, combos = true, axis = false, suggest, hideHeader = false, purpose, verify = false, closed = false, log = [] } = opts;
   // a verify campaign's items are read in the open, the proposal first (record 58 P1)
   const seen = opts.seen || verify !== false;
@@ -390,6 +466,8 @@ export function fakeEngine(opts: { derive?: boolean; header?: boolean; texts?: b
       return json(200, { answer: 1, item: ITEM_ID, state: "agreed", adjudication: null, derived: deriveOf(v) });
     }
     if (method === "GET" && path === `${c}/items/${ITEM_ID}/why`) {
+      // a why door of the test's own (a planted item, plain detail, an engine before the reasons)
+      if (opts.why) return json(200, opts.why);
       if (verify) return json(200, verify === "ab" ? WHY_VERIFY_AB : WHY_VERIFY);
       if (seen) return json(200, WHY_SEEN);
       if (texts) return json(200, WHY_BLIND);
