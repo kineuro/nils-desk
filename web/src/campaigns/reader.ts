@@ -495,12 +495,16 @@ export interface HeaderLine {
    */
   parts?: HeaderPart[];
   sep?: string;
+  /** A line of the file's own text (its descriptions, names and comments), where a reason's matched words are marked; not the numbers. */
+  texts?: boolean;
 }
 
 /** A piece of a header line and the header fields it says. */
 export interface HeaderPart {
   keys: string[];
   text: string;
+  /** Where the field's own words begin in `text`, after a short name such as `options `; a reason's words are matched from there. */
+  at?: number;
 }
 
 /** A matrix as rows by columns: the acquisition matrix's two non-zero entries (frequency rows, frequency columns, phase rows, phase columns). */
@@ -555,21 +559,26 @@ function keyFactsOf(physics: Record<string, string | number | (string | number)[
 export function headerLines(texts: Record<string, string> = {}, physics: Record<string, string | number | (string | number)[]> = {}): HeaderLine[] {
   const out: HeaderLine[] = [];
   // a line of pieces, each with the fields it says; its value is their words joined
-  const line = (key: string, label: string, parts: HeaderPart[], sep: string) => {
-    if (parts.length > 0) out.push({ key, label, value: parts.map((p) => p.text).join(sep), parts, sep });
+  const line = (key: string, label: string, parts: HeaderPart[], sep: string, text = false) => {
+    if (parts.length > 0) out.push({ key, label, value: parts.map((p) => p.text).join(sep), parts, sep, ...(text ? { texts: true } : {}) });
   };
-  const said = (k: string, words = texts[k]): HeaderPart[] => (words !== undefined && words !== "" ? [{ keys: [k], text: words }] : []);
+  // a text field's piece, after its short name where it has one
+  const said = (k: string, name = ""): HeaderPart[] => {
+    const words = texts[k];
+    if (words === undefined || (words === "" && name === "")) return [];
+    return [{ keys: [k], text: `${name}${words}`, ...(name ? { at: name.length } : {}) }];
+  };
   for (const [k, label] of TEXT_FIRST) {
     if (k === "sequence_name") {
-      line(k, label, [...said("sequence_name"), ...said("sequence_variant")], " · ");
+      line(k, label, [...said("sequence_name"), ...said("sequence_variant")], " · ", true);
       continue;
     }
     // the scanning sequence, the acquisition type and the scan options share a line
     if (k === "scanning_sequence") {
-      line(k, label, [...said("scanning_sequence"), ...said("mr_acquisition_type"), ...said("scan_options", texts.scan_options !== undefined ? `options ${texts.scan_options}` : undefined)], " · ");
+      line(k, label, [...said("scanning_sequence"), ...said("mr_acquisition_type"), ...said("scan_options", "options ")], " · ", true);
       continue;
     }
-    if (texts[k] !== undefined) out.push({ key: k, label, value: texts[k], parts: [{ keys: [k], text: texts[k] }], sep: "" });
+    if (texts[k] !== undefined) out.push({ key: k, label, value: texts[k], parts: [{ keys: [k], text: texts[k] }], sep: "", texts: true });
   }
   const facts = keyFactsOf(physics);
   if (facts.length > 0)
@@ -583,7 +592,18 @@ export function headerLines(texts: Record<string, string> = {}, physics: Record<
     });
   line("physics", "timing", PHYSICS_FIRST.filter(([k]) => physics[k] !== undefined && k !== "magnetic_field_strength").map(([k, name, unit]) => ({ keys: [k], text: `${name ? `${name} ` : ""}${physWords(physics[k])}${unit}` })), "  ");
   const shown = new Set([...TEXT_FIRST.map(([k]) => k), "sequence_variant", "mr_acquisition_type", "scan_options"]);
-  line("texts", "more", Object.entries(texts).filter(([k]) => !shown.has(k)).map(([k, v]) => ({ keys: [k], text: `${TEXT_MORE[k] ?? k.replace(/_/g, " ")} ${v}` })), " · ");
+  line(
+    "texts",
+    "more",
+    Object.entries(texts)
+      .filter(([k]) => !shown.has(k))
+      .map(([k, v]) => {
+        const name = `${TEXT_MORE[k] ?? k.replace(/_/g, " ")} `;
+        return { keys: [k], text: `${name}${v}`, at: name.length };
+      }),
+    " · ",
+    true,
+  );
   const named = new Set([...PHYSICS_FIRST.map(([k]) => k), ...PHYSICS_SECOND]);
   line("physics_more", "more", Object.entries(physics).filter(([k]) => !named.has(k)).map(([k, v]) => ({ keys: [k], text: `${k.replace(/_/g, " ")} ${physWords(v)}` })), " · ");
   return out;
@@ -1069,6 +1089,99 @@ export function factFields(reasons: Reason[]): Set<string> {
     }
   }
   return out;
+}
+
+/** The words a set of reasons matched in the file's text, each once; a value the pack's default gave matched none. */
+export function reasonWords(reasons: Reason[]): string[] {
+  const out: string[] = [];
+  for (const r of reasons) if (!r.byDefault) for (const w of r.words) if (!out.includes(w)) out.push(w);
+  return out;
+}
+
+/**
+ * What a verify item's shown reasons read, marked in the header: the
+ * fields of their facts and the words they matched, every one faint, and
+ * those of the axis in focus (the row or A/B side being answered or under
+ * the pointer) bright.
+ */
+export interface HeaderMarks {
+  faint: Set<string>;
+  bright: Set<string>;
+  words: { faint: string[]; bright: string[] };
+}
+
+/** What the rules' text match reads as a space: white space and the separators a name is written with. */
+const SEPARATORS = new Set(["_", "-", ".", "/", "\\", "(", ")", "[", "]", ",", ";", ":", "^", "="]);
+
+/**
+ * A text as the rules' text match reads it, one character for one, so an
+ * index in it is an index in the text: lower case, and every separator a
+ * space. A character whose lower case is longer stays as it is.
+ */
+export function foldWords(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (SEPARATORS.has(c) || /\s/u.test(c)) out += " ";
+    else {
+      const l = c.toLowerCase();
+      out += l.length === 1 ? l : c;
+    }
+  }
+  return out;
+}
+
+/**
+ * Every place a matched word stands in a text, from `from` on, as [start,
+ * end) in the text's own characters: the same letters in any case, a
+ * separator or a space for each separator or space. Nothing near is taken
+ * for it: where the text does not hold the word so, there is no place.
+ */
+export function wordSpans(text: string, word: string, from = 0): [number, number][] {
+  const w = foldWords(word.trim());
+  if (w.trim() === "") return [];
+  const t = foldWords(text);
+  const out: [number, number][] = [];
+  for (let i = t.indexOf(w, from); i >= 0; i = t.indexOf(w, i + 1)) out.push([i, i + w.length]);
+  return out;
+}
+
+/** A run of a header text as drawn: unmarked (0), marked faint (1) or bright (2). */
+export interface MarkedPiece {
+  text: string;
+  mark: 0 | 1 | 2;
+}
+
+/**
+ * A text cut into runs by its marks: all of it at `base` (its field read as
+ * a fact), and every place a word stands from `from` on faint, or bright for
+ * a word of the axis in focus; the brighter wins where marks meet.
+ */
+export function markedPieces(text: string, words: { faint: string[]; bright: string[] }, base: 0 | 1 | 2 = 0, from = 0): MarkedPiece[] {
+  const state: (0 | 1 | 2)[] = Array.from({ length: text.length }, () => base);
+  const lift = (list: string[], to: 1 | 2) => {
+    for (const w of list) for (const [a, b] of wordSpans(text, w, from)) for (let i = a; i < b; i++) if (state[i] < to) state[i] = to;
+  };
+  lift(words.faint, 1);
+  lift(words.bright, 2);
+  const out: MarkedPiece[] = [];
+  for (let i = 0; i < text.length; ) {
+    let j = i + 1;
+    while (j < text.length && state[j] === state[i]) j++;
+    out.push({ text: text.slice(i, j), mark: state[i] });
+    i = j;
+  }
+  return out;
+}
+
+/** How a header field is marked as a fact: bright where the axis in focus read it, faint where a shown reason did, else not. */
+export function fieldMark(keys: string[], marks: HeaderMarks): 0 | 1 | 2 {
+  return keys.some((k) => marks.bright.has(k)) ? 2 : keys.some((k) => marks.faint.has(k)) ? 1 : 0;
+}
+
+/** A header line's piece as drawn: its field's mark over the whole of it, and on a line of the file's text the words, in the field's own words. */
+export function partPieces(part: HeaderPart, texts: boolean, marks: HeaderMarks): MarkedPiece[] {
+  return markedPieces(part.text, texts ? marks.words : { faint: [], bright: [] }, fieldMark(part.keys, marks), part.at ?? 0);
 }
 
 /** Whether every asked axis is filled in, so Enter alone answers. */

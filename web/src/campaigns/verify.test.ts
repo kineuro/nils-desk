@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { ASKED, PROPOSAL, QUESTION, READER_A, READER_B, REASON_MEMPRAGE, REASON_MPRAGE, REASONS_VERIFY, RESULTS_VERIFY, STATS_VERIFY, WHY_BLIND, WHY_VERIFY, WHY_VERIFY_AB, WHY_VERIFY_PLANTED } from "../../test/layout/reader.fixture";
 import type { Json } from "../ask/client";
 import { confusionRows, confusionWords, emptyDraft, makeBody, plantedBody, PURPOSE_WORDS, purposeOf, type Campaign, type Draft, type Given } from "./client";
-import { chosenSide, compactLine, DEFAULT_WORDS, factFields, headerLines, PLANTED_WORDS, readingOf, reasonLines, reasonPlaces, reasonsOf, sameValue, statsOf, suggestedValue, suggestionOf, takeCandidate, verifySuggestionOf, verifyWords } from "./reader";
+import { chosenSide, compactLine, DEFAULT_WORDS, factFields, foldWords, headerLines, markedPieces, partPieces, PLANTED_WORDS, readingOf, reasonLines, reasonPlaces, reasonsOf, reasonWords, sameValue, statsOf, suggestedValue, suggestionOf, takeCandidate, verifySuggestionOf, verifyWords, wordSpans, type HeaderMarks } from "./reader";
 import { catchWords, nameOf, raterNames, resultsOf, type Results } from "./results";
 import { rowsOf, verifyRows } from "./workspace";
 
@@ -351,5 +351,98 @@ describe("a verify item's reasons (record 58 P1 as amended 2026-12-12)", () => {
     expect(sameValue("MPRAGE", "")).toBe(false);
     expect(sameValue("MPRAGE", "cant_tell")).toBe(false);
     void PROPOSAL;
+  });
+});
+
+describe("the words a reason matched, marked where the header's text holds them (record 58 P1 as amended 2026-12-12)", () => {
+  const some = (faint: string[], bright: string[] = []) => ({ faint, bright });
+  const marked = (text: string, faint: string[], bright: string[] = []) =>
+    markedPieces(text, some(faint, bright))
+      .filter((x) => x.mark > 0)
+      .map((x) => [x.text, x.mark]);
+
+  it("reads a word and the text as the rules' text match does: lower case, a separator a space, one character for one", () => {
+    expect(foldWords("T1_MPRAGE-sag.p2/iso\\x (y)")).toBe("t1 mprage sag p2 iso x  y ");
+    expect(foldWords("T1_MPRAGE-sag.p2/iso\\x (y)")).toHaveLength("T1_MPRAGE-sag.p2/iso\\x (y)".length);
+    // any case
+    expect(wordSpans("T1_MPRAGE_SAG", "mprage")).toEqual([[3, 9]]);
+    expect(wordSpans("t1_mprage_sag", "MPRAGE")).toEqual([[3, 9]]);
+    // a separator in the text or the word stands for a space, and the marks fall on the text's own characters
+    for (const text of ["T1_MPRAGE", "t1-mprage", "t1.mprage", "t1/mprage", "t1 mprage", "t1\\mprage"]) expect(wordSpans(text, "t1 mprage"), text).toEqual([[0, 9]]);
+    expect(wordSpans("t1 mprage", "t1_mprage")).toEqual([[0, 9]]);
+    expect(marked("ax T1_MPRAGE sag", ["t1 mprage"])).toEqual([["T1_MPRAGE", 1]]);
+  });
+
+  it("marks every place a word stands, overlapping ones as one run", () => {
+    expect(wordSpans("mprage_t1_MPRAGE", "mprage")).toEqual([
+      [0, 6],
+      [10, 16],
+    ]);
+    expect(marked("mprage_t1_MPRAGE", ["mprage"])).toEqual([
+      ["mprage", 1],
+      ["MPRAGE", 1],
+    ]);
+    expect(wordSpans("aaaa", "aa")).toEqual([
+      [0, 2],
+      [1, 3],
+      [2, 4],
+    ]);
+    expect(markedPieces("baaaab", some(["aa"]))).toEqual([
+      { text: "b", mark: 0 },
+      { text: "aaaa", mark: 1 },
+      { text: "b", mark: 0 },
+    ]);
+  });
+
+  it("marks nothing where the text does not hold the word so: no near match", () => {
+    expect(wordSpans("t1_mprage_sag", "memprage")).toEqual([]);
+    expect(wordSpans("t1_mp_rage", "mprage")).toEqual([]);
+    // two separators are not the one space a word has
+    expect(wordSpans("t1__mprage", "t1 mprage")).toEqual([]);
+    expect(wordSpans("t1_mprage", "")).toEqual([]);
+    expect(wordSpans("t1_mprage", " _ ")).toEqual([]);
+    expect(markedPieces("t1_mprage", some(["flair"]))).toEqual([{ text: "t1_mprage", mark: 0 }]);
+    expect(markedPieces("", some(["flair"]))).toEqual([]);
+  });
+
+  it("marks bright the words of the axis in focus, faint the rest; where they meet the brighter wins", () => {
+    expect(marked("t2_flair_mprage", ["flair", "mprage"], ["mprage"])).toEqual([
+      ["flair", 1],
+      ["mprage", 2],
+    ]);
+    expect(marked("t1_mprage", ["t1 mprage"], ["mprage"])).toEqual([
+      ["t1_", 1],
+      ["mprage", 2],
+    ]);
+    // a field read as a fact is marked whole, and a word of the axis in focus brighter inside it
+    expect(markedPieces("t1_mprage", some([], ["mprage"]), 1)).toEqual([
+      { text: "t1_", mark: 1 },
+      { text: "mprage", mark: 2 },
+    ]);
+  });
+
+  it("marks a word in every text row that holds it, in the field's own words, never in a short name or a number", () => {
+    const r = readingOf(WHY_VERIFY as unknown as Json);
+    const lines = headerLines(r.texts, r.physics);
+    const marks: HeaderMarks = { faint: new Set(), bright: new Set(), words: { faint: reasonWords(Object.values(r.reasons!).flat()), bright: [] } };
+    expect(marks.words.faint).toEqual(["mprage", "HEAD"]);
+    const shown = (label: string) =>
+      lines
+        .filter((l) => l.label === label)
+        .flatMap((l) => l.parts!.flatMap((p) => partPieces(p, l.texts === true, marks)))
+        .filter((x) => x.mark > 0)
+        .map((x) => x.text);
+    // the word in two rows: the series and the protocol
+    expect(shown("series")).toEqual(["mprage"]);
+    expect(shown("protocol")).toEqual(["mprage"]);
+    expect(shown("body part")).toEqual(["HEAD"]);
+    // the other fields' text: the word in a comment, never the field's short name
+    expect(shown("more")).toEqual(["head"]);
+    const comments = { faint: new Set<string>(), bright: new Set<string>(), words: { faint: ["comments", "options"], bright: [] } };
+    expect(lines.flatMap((l) => l.parts!.flatMap((p) => partPieces(p, l.texts === true, comments))).filter((x) => x.mark > 0)).toEqual([]);
+    // the numbers' lines are not text
+    expect(lines.filter((l) => l.texts === true).map((l) => l.label)).toEqual(["series", "protocol", "study", "body part", "sequence", "scanning", "image type", "more"]);
+    // a value the pack's default gave matched no word; each word once
+    expect(reasonWords([...r.reasons!.technique, ...r.reasons!.technique, { ...r.reasons!.body_part[0], byDefault: true }])).toEqual(["mprage"]);
   });
 });

@@ -166,6 +166,9 @@ describe("the reason on a verify item (record 58 P1 as amended 2026-12-12)", () 
   const marks = (sel: string) => [...host.querySelectorAll(`${sel} mark.reason-mark`)].map((m) => m.textContent);
   const bright = (sel: string) => [...host.querySelectorAll(`${sel} mark.reason-mark.lit`)].map((m) => m.textContent);
   const READ_MPRAGE = 'MRAcquisitionType 3D · ScanningSequence GR\\IR · SequenceVariant SK\\SP\\MP · TI 900 · words "mprage"';
+  // what the header block marks: technique's word in the series and the protocol, body_part's in the body part and a comment, technique's and base's facts
+  const FAINT = ["mprage", "mprage", "HEAD", "SK\\SP\\MP", "GR\\IR", "3D", "TR 2300", "TI 900", "flip 9", "head"];
+  const TECHNIQUE = ["mprage", "mprage", "SK\\SP\\MP", "GR\\IR", "3D", "TI 900"];
 
   async function mouse(type: "mouseover" | "mouseout", el: Element) {
     await act(async () => {
@@ -310,13 +313,13 @@ describe("the reason on a verify item (record 58 P1 as amended 2026-12-12)", () 
   it("marks in the header every fact a shown reason read, faint, and the axis in focus's bright, following the pointer and the keyboard", async () => {
     await open({ verify: true });
     await until(() => host.querySelector(".header-block mark.reason-mark"));
-    // technique's and base's facts, each where the header block says it; a fact the block has no line for is not marked
-    expect(marks(".header-block")).toEqual(["SK\\SP\\MP", "GR\\IR", "3D", "TR 2300", "TI 900", "flip 9"]);
+    // technique's and base's facts, each where the header block says it, and the words technique and body_part matched; a fact the block has no line for is not marked
+    expect(marks(".header-block")).toEqual(FAINT);
     expect(host.querySelector(".header-block")?.textContent).not.toContain("acquisition_contrast");
     expect(bright(".header-block")).toEqual([]);
     // the pointer on technique's row
     await mouse("mouseover", row("technique").querySelector(".axis-name")!);
-    expect(bright(".header-block")).toEqual(["SK\\SP\\MP", "GR\\IR", "3D", "TI 900"]);
+    expect(bright(".header-block")).toEqual(TECHNIQUE);
     // on base's
     await mouse("mouseover", line(under("base"), "Rule")!);
     expect(bright(".header-block")).toEqual(["GR\\IR", "TR 2300", "TI 900", "flip 9"]);
@@ -327,19 +330,19 @@ describe("the reason on a verify item (record 58 P1 as amended 2026-12-12)", () 
     // the row being answered: the keyboard's focus in technique's find box
     const find = row("technique").querySelector<HTMLInputElement>("input.axis-find")!;
     await act(async () => find.focus());
-    expect(bright(".header-block")).toEqual(["SK\\SP\\MP", "GR\\IR", "3D", "TI 900"]);
+    expect(bright(".header-block")).toEqual(TECHNIQUE);
     // the pointer moved last wins; leaving, the focus's again
     await mouse("mouseover", row("base"));
     expect(bright(".header-block")).toEqual(["GR\\IR", "TR 2300", "TI 900", "flip 9"]);
     await mouse("mouseout", row("base"));
-    expect(bright(".header-block")).toEqual(["SK\\SP\\MP", "GR\\IR", "3D", "TI 900"]);
+    expect(bright(".header-block")).toEqual(TECHNIQUE);
     await act(async () => find.blur());
     expect(bright(".header-block")).toEqual([]);
-    expect(marks(".header-block")).toHaveLength(6);
-    // the whole header marks by its fields' columns
+    expect(marks(".header-block")).toEqual(FAINT);
+    // the whole header marks by its fields' columns, and the words in its text fields
     await press("h");
     await until(() => host.querySelector(".header-drawer td.ht-value"));
-    expect(marks(".header-drawer")).toEqual(["2300", "900", "9"]);
+    expect(marks(".header-drawer")).toEqual(["mprage", "mprage", "2300", "900", "9"]);
     expect(bright(".header-drawer")).toEqual([]);
   });
 
@@ -348,7 +351,7 @@ describe("the reason on a verify item (record 58 P1 as amended 2026-12-12)", () 
     await until(() => host.querySelector(".header-block mark.reason-mark"));
     const [a, b] = [...host.querySelectorAll(".ab-choice")];
     await mouse("mouseover", a.querySelector(".axis-reason")!);
-    expect(bright(".header-block")).toEqual(["SK\\SP\\MP", "GR\\IR", "3D", "TI 900"]);
+    expect(bright(".header-block")).toEqual(TECHNIQUE);
     // B read no fact of the header
     await mouse("mouseover", b.querySelector(".ab-side")!);
     expect(bright(".header-block")).toEqual([]);
@@ -376,6 +379,40 @@ describe("the reason on a verify item (record 58 P1 as amended 2026-12-12)", () 
     expect(under("body_part")?.querySelector(".axis-reason.stale")).toBeNull();
     // a set in another order is the same answer; none on a set axis is its empty proposal
     expect(under("modifier")?.querySelector(".axis-reason.stale")).toBeNull();
+  });
+
+  it("marks every place a matched word stands in the header's text, faint, and bright with its row; a word the text does not hold marks nothing", async () => {
+    await open({ verify: true });
+    await until(() => host.querySelector(".header-block mark.reason-mark"));
+    const line = (label: string) => [...host.querySelectorAll(".header-block .hb-line")].find((l) => l.querySelector(".hb-k")?.textContent === label)!;
+    const marksIn = (el: Element) => [...el.querySelectorAll("mark.reason-mark")].map((m) => [m.textContent, m.classList.contains("lit")]);
+    // the word, in its own characters, in the series and the protocol, the rest of the name as it was
+    expect(marksIn(line("series"))).toEqual([["mprage", false]]);
+    expect(line("series").querySelector(".hb-v")?.textContent).toBe(WHY_VERIFY.texts.series_description);
+    expect(marksIn(line("protocol"))).toEqual([["mprage", false]]);
+    // body_part's word in the body part and in a comment, never in the comment's short name
+    expect(marksIn(line("body part"))).toEqual([["HEAD", false]]);
+    const more = [...host.querySelectorAll(".header-block .hb-line.hb-more")].map(marksIn).flat();
+    expect(more).toEqual([["head", false]]);
+    // bright with its row: the pointer on body_part, then the keyboard in technique
+    await mouse("mouseover", row("body_part"));
+    expect(marksIn(line("body part"))).toEqual([["HEAD", true]]);
+    expect(marksIn(line("series"))).toEqual([["mprage", false]]);
+    await mouse("mouseout", row("body_part"));
+    await act(async () => row("technique").querySelector<HTMLInputElement>("input.axis-find")!.focus());
+    expect(marksIn(line("series"))).toEqual([["mprage", true]]);
+    expect(marksIn(line("protocol"))).toEqual([["mprage", true]]);
+    expect(marksIn(line("body part"))).toEqual([["HEAD", false]]);
+    await act(async () => root.unmount());
+    host.remove();
+    forgetReadings();
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    // a word the file's text does not hold: no mark is guessed for it
+    await open({ why: { ...WHY_VERIFY, reasons: { ...REASONS_VERIFY, technique: [{ ...REASON_MPRAGE, words: ["bravo"] }], body_part: [{ ...REASONS_VERIFY.body_part[0], words: [] }] } }, verify: true });
+    await until(() => host.querySelector(".header-block mark.reason-mark"));
+    expect(marks(".header-block")).toEqual(["SK\\SP\\MP", "GR\\IR", "3D", "TR 2300", "TI 900", "flip 9"]);
+    expect(line("series").querySelector("mark")).toBeNull();
   });
 
   it("never draws a rule's name: the evidence the door sends names its rules, the screen says none of them", async () => {
@@ -409,7 +446,7 @@ describe("the reason on a verify item (record 58 P1 as amended 2026-12-12)", () 
     expect(shape(under("technique"))).toBe(truth);
     expect(labels(under("technique"))).toEqual(["Read", "Rule", "Means"]);
     expect(under("technique")?.querySelector(".axis-reason.stale")).toBeNull();
-    expect(marks(".header-block")).toEqual(["SK\\SP\\MP", "GR\\IR", "3D", "TR 2300", "TI 900", "flip 9"]);
+    expect(marks(".header-block")).toEqual(FAINT);
   });
 
   it("an engine before the reasons, or an item that sends none, draws as before: no lines, no marks", async () => {

@@ -56,9 +56,9 @@ import { AxisRows, blank, CompactRows, FormFields, FreeText, Handoff, PickStacks
 import { BatchView, type BatchViewProps } from "./Batches";
 import type { AxisValue as BatchAxisValue } from "../review/asked";
 import type { AskedCandidate } from "../review/asked";
-import { acceptPlan, baselineOf, batchKey, batchValueWords, CANDIDATE_KEYS, changesOf, chosenCandidate, Clock, deriveValue, derivedWords, factFields, givenOf, NO_PACE, OPEN_AB_WORDS, paced, Prefetcher, reasonPlaces, sameValue, suggestionOf, takeCandidate, upcoming, verifySuggestionOf, verifyWords, chosenSide, PLANTED_WORDS, type AxisLine, type Batch, type HeaderLine, type Order, type Pace, type Reading, type Reason, type Suggestion } from "./reader";
+import { acceptPlan, baselineOf, batchKey, batchValueWords, CANDIDATE_KEYS, changesOf, chosenCandidate, Clock, deriveValue, derivedWords, factFields, givenOf, NO_PACE, OPEN_AB_WORDS, paced, Prefetcher, reasonPlaces, reasonWords, sameValue, suggestionOf, takeCandidate, upcoming, verifySuggestionOf, verifyWords, chosenSide, PLANTED_WORDS, type AxisLine, type Batch, type HeaderLine, type HeaderMarks, type Order, type Pace, type Reading, type Reason, type Suggestion } from "./reader";
 import { acceptBatch, batchesFor, claimIn, deriveAsked, deriveDoor, Deriver, headerDoorOf, headerFor, hintOf, nextOf, prefetchOn, R48, readingFor, valueOrderServed } from "./readerDoors";
-import { AbBar, ComboSearch, DerivedLine, EvidenceLines, HeaderBlock, HeaderDoors, HeaderDrawer, headerLinesOf, OrderToggle, PaceCount, ReasonLines, SuggestionBar, type HeaderMarks } from "./ReaderParts";
+import { AbBar, ComboSearch, DerivedLine, EvidenceLines, HeaderBlock, HeaderDoors, HeaderDrawer, headerLinesOf, OrderToggle, PaceCount, ReasonLines, SuggestionBar } from "./ReaderParts";
 import { combinationsOf, seedsOf, settle, takeCombo, vocabularyOf, type Combination, type Settled } from "./lookup";
 import { StackView } from "./StackView";
 import { abServed, isAb } from "./ab";
@@ -903,7 +903,12 @@ function ReaderOne(p: Drawn) {
   // the axis in focus: the row or A/B side being answered (the keyboard's focus) or under the pointer, whichever moved last
   const [focusOn, setFocusOn] = useState<{ hover: string[] | null; focus: string[] | null; by: "hover" | "focus" }>({ hover: null, focus: null, by: "focus" });
   const hot = focusOn.by === "hover" ? (focusOn.hover ?? focusOn.focus) : (focusOn.focus ?? focusOn.hover);
-  const marks = useMemo<HeaderMarks | null>(() => (drawn.length === 0 ? null : { faint: factFields(drawn.map((x) => x.reason)), bright: factFields(drawn.filter((x) => hot?.includes(x.id)).map((x) => x.reason)) }), [drawn, hot]);
+  const marks = useMemo<HeaderMarks | null>(() => {
+    if (drawn.length === 0) return null;
+    const all = drawn.map((x) => x.reason);
+    const lit = drawn.filter((x) => hot?.includes(x.id)).map((x) => x.reason);
+    return { faint: factFields(all), bright: factFields(lit), words: { faint: reasonWords(all), bright: reasonWords(lit) } };
+  }, [drawn, hot]);
   const idsAt = (t: EventTarget | null): string[] | null => {
     if (!(t instanceof Element)) return null;
     const side = t.closest("[data-reason-ids]")?.getAttribute("data-reason-ids");

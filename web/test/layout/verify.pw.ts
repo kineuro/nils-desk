@@ -6,12 +6,12 @@
 // closed verify campaign's Results with the catch rate under the bar and the
 // readers by account name; the make form with the Verify purpose. Nothing
 // scrolls sideways. Since 2026-12-12 the reason under each axis and under
-// each side of an A/B axis, the facts it read marked in the header (bright
-// for the axis in focus), one line each in the compact view with the rest on
-// a keyboard focus, and the lines kept but dimmed once another value is
-// chosen: in both themes, at a laptop's width and a phone's, every line
-// readable at 4.5:1 and wrapped inside its box. SHOTS=<dir> keeps a
-// screenshot of each.
+// each side of an A/B axis, the facts it read and the words it matched marked
+// in the header (bright for the axis in focus), one line each in the compact
+// view with the rest on a keyboard focus, and the lines kept but dimmed once
+// another value is chosen: in both themes, at a laptop's width and a phone's,
+// every line readable at 4.5:1 and wrapped inside its box. SHOTS=<dir> keeps
+// a screenshot of each.
 
 import { expect, test, type Page } from "@playwright/test";
 
@@ -175,11 +175,12 @@ for (const theme of THEMES) {
       await expect(row("technique").locator(".reason-read")).toHaveText('MRAcquisitionType 3D · ScanningSequence GR\\IR · SequenceVariant SK\\SP\\MP · TI 900 · words "mprage"');
       await expect(row("provenance").locator(".axis-reason dd").first()).toHaveText("no rule decided this axis: the pack's default");
       await expect(row("post_contrast").locator(".axis-reason dt")).toHaveText(["Means"]);
-      await expect(page.locator(".header-block mark.reason-mark")).toHaveText(["SK\\SP\\MP", "GR\\IR", "3D", "TR 2300", "TI 900", "flip 9"]);
+      // the facts technique and base read, and the words technique and body_part matched, every place they stand
+      await expect(page.locator(".header-block mark.reason-mark")).toHaveText(["mprage", "mprage", "HEAD", "SK\\SP\\MP", "GR\\IR", "3D", "TR 2300", "TI 900", "flip 9", "head"]);
       await expect(page.locator(".header-block mark.reason-mark.lit")).toHaveCount(0);
-      // the pointer on technique's row: its facts bright, the others faint
+      // the pointer on technique's row: its facts and its word bright, the others faint
       await row("technique").locator(".axis-name").hover();
-      await expect(page.locator(".header-block mark.reason-mark.lit")).toHaveText(["SK\\SP\\MP", "GR\\IR", "3D", "TI 900"]);
+      await expect(page.locator(".header-block mark.reason-mark.lit")).toHaveText(["mprage", "mprage", "SK\\SP\\MP", "GR\\IR", "3D", "TI 900"]);
       await allReadable(page, vp.width, `screen ${vp.name} ${theme}`);
       await noSideways(page, vp.width);
       // the rest of the screen as before
@@ -239,7 +240,7 @@ for (const theme of THEMES) {
       await expect(page.locator(".ab-bar")).not.toContainText(/rules|System 1|imported|source/u);
       await expect(page.locator('.axis-row[aria-label="technique"] .reason-open')).toHaveText("open: A or B above");
       await sides.nth(0).locator(".axis-reason").hover();
-      await expect(page.locator(".header-block mark.reason-mark.lit")).toHaveText(["SK\\SP\\MP", "GR\\IR", "3D", "TI 900"]);
+      await expect(page.locator(".header-block mark.reason-mark.lit")).toHaveText(["mprage", "mprage", "SK\\SP\\MP", "GR\\IR", "3D", "TI 900"]);
       await page.keyboard.press("x");
       await expect(page.locator(".ab-choice.on .ab-side")).toContainText("B");
       await expect(page.locator(".pending")).toContainText("technique MEMPRAGE");

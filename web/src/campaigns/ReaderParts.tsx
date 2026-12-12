@@ -10,7 +10,7 @@ import { CandidateList } from "../review/CandidateList";
 import type { ReviewItem } from "../ops/client";
 import type { HeaderDoc } from "./client";
 import { comboWords, findCombos, hitWords, type Combination, type Vocabulary } from "./lookup";
-import { CANDIDATE_KEYS, compactLine, consensusOf, headerLines, lineWords, paceWords, reasonLines, suggestionWords, verifyWords, type AxisLine, type HeaderLine, type Order, type Pace, type PlacedReason, type RaterStats as RaterStatsDoc, type Reason, type ReasonLine, type Suggestion } from "./reader";
+import { CANDIDATE_KEYS, compactLine, consensusOf, fieldMark, headerLines, lineWords, markedPieces, paceWords, partPieces, reasonLines, suggestionWords, verifyWords, type AxisLine, type HeaderLine, type HeaderMarks, type MarkedPiece, type Order, type Pace, type PlacedReason, type RaterStats as RaterStatsDoc, type Reason, type ReasonLine, type Suggestion } from "./reader";
 
 /** The suggestion as a line, and the legal candidates, each with its key, where the systems differ. */
 export function SuggestionBar({ s, chosen, onChoose, busy, words = null }: { s: Suggestion; chosen: AskedCandidate | null; onChoose: (c: AskedCandidate) => void; busy: boolean; words?: string | null }) {
@@ -374,23 +374,28 @@ export function HeaderValues({ header }: { header: [string, string][] }) {
  * not: blind hides NILS's answers, never the file. Where the engine sends no
  * text or physics, the flat header values it sends stand in.
  */
-/**
- * The header fields a verify item's shown reasons read (record 58 P1 as
- * amended 2026-12-12), marked in the header: every one faint, and the ones
- * the axis in focus read (the row being answered or under the pointer, or an
- * A/B side) bright.
- */
-export interface HeaderMarks {
-  faint: Set<string>;
-  bright: Set<string>;
-}
-
-/** Words marked where they say a field a shown reason read, bright where the axis in focus read it; as they were otherwise. */
+/** Words marked where they say a field a shown reason read (record 58 P1 as amended 2026-12-12), bright where the axis in focus read it; as they were otherwise. */
 function marked(keys: string[], words: ReactNode, marks: HeaderMarks | null | undefined): ReactNode {
   if (!marks || keys.length === 0) return words;
-  if (keys.some((k) => marks.bright.has(k))) return <mark className="reason-mark lit">{words}</mark>;
-  if (keys.some((k) => marks.faint.has(k))) return <mark className="reason-mark">{words}</mark>;
-  return words;
+  const m = fieldMark(keys, marks);
+  return m === 0 ? words : <mark className={m === 2 ? "reason-mark lit" : "reason-mark"}>{words}</mark>;
+}
+
+/** A header text as drawn with its marks: a field a shown reason read, and the words they matched, every place they stand. */
+function Pieces({ pieces }: { pieces: MarkedPiece[] }) {
+  return (
+    <>
+      {pieces.map((x, n) =>
+        x.mark === 0 ? (
+          <Fragment key={n}>{x.text}</Fragment>
+        ) : (
+          <mark key={n} className={x.mark === 2 ? "reason-mark lit" : "reason-mark"}>
+            {x.text}
+          </mark>
+        ),
+      )}
+    </>
+  );
 }
 
 export function HeaderBlock({ lines, flat = [], brief = false, marks = null }: { lines: HeaderLine[]; flat?: [string, string][]; brief?: boolean; marks?: HeaderMarks | null }) {
@@ -452,7 +457,7 @@ export function HeaderBlock({ lines, flat = [], brief = false, marks = null }: {
                   ? l.parts.map((part, n) => (
                       <Fragment key={n}>
                         {n > 0 && l.sep}
-                        {marked(part.keys, part.text, marks)}
+                        <Pieces pieces={partPieces(part, l.texts === true, marks)} />
                       </Fragment>
                     ))
                   : l.value}
@@ -500,6 +505,10 @@ export function HeaderDoors({ whole = false, onWhole }: { whole?: boolean; onWho
 export const headerLinesOf = (r: { texts?: Record<string, string>; physics?: Record<string, string | number | (string | number)[]> } | null) => (r ? headerLines(r.texts, r.physics) : []);
 
 const fieldValue = (v: unknown) => (v === null || v === undefined ? "" : Array.isArray(v) ? v.map(String).join("\\") : typeof v === "object" ? JSON.stringify(v) : String(v));
+
+/** A field of the file's text, where a reason's matched words are marked: words, or a list of them; not a number. */
+const textField = (v: unknown) => typeof v === "string" || (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string"));
+const NO_WORDS = { faint: [], bright: [] };
 
 /**
  * The whole header one key away (record 48): a drawer over the reader with
@@ -553,7 +562,7 @@ export function HeaderDrawer({ doc, failed, onClose, marks = null }: { doc: Head
                   <td className="ht-tag">{f.tag ?? ""}</td>
                   <td className="ht-key">{f.keyword ?? f.column ?? ""}</td>
                   <td className="ht-value" title={fieldValue(f.value)}>
-                    {marked(f.column ? [f.column] : [], fieldValue(f.value), marks)}
+                    {marks ? <Pieces pieces={markedPieces(fieldValue(f.value), textField(f.value) ? marks.words : NO_WORDS, fieldMark(f.column ? [f.column] : [], marks))} /> : fieldValue(f.value)}
                   </td>
                   <td className="ht-level">{f.level ?? ""}</td>
                 </tr>
