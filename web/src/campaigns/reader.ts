@@ -1011,15 +1011,27 @@ export interface ReasonLine {
   words?: string;
   /** The Read line of a value the pack's default gave: its words alone, no facts. */
   byDefault?: boolean;
-  /** The Means line's whole text, where the line is its first sentence. */
+  /** The whole text, where the line shows its first part alone: the Means line's first sentence, the Rule line's part before its first `; `. */
   whole?: string | null;
+}
+
+/**
+ * A rule's sentence cut at its first `; `: the part before it, which is what
+ * decides the value, and the whole sentence as sent. Whatever follows the cut
+ * is an exclusion or a remark. A sentence with no `; ` (or nothing before it)
+ * has no short part: it shows whole.
+ */
+export function foldRule(sentence: string): { short: string; whole: string | null } {
+  const at = sentence.indexOf("; ");
+  const short = at < 0 ? "" : sentence.slice(0, at).trim();
+  return short === "" ? { short: sentence, whole: null } : { short, whole: sentence };
 }
 
 /**
  * A reason's lines, each only where it has something to say: Read (the
  * facts as `name value` joined by ` · `, then the words matched; where the
  * pack's default gave the value, that and no facts), Rule (the rule's own
- * sentence), Said (someone's own words) and Means (the first sentence of the
+ * sentence, the part before its first `; ` with the whole a hover or a focus away), Said (someone's own words) and Means (the first sentence of the
  * meaning, the whole of it a hover or a focus away). An entry with nothing
  * else says what its value means alone. Drawn from the entry's contents and
  * nothing else, so a planted value's reason reads as a true one's.
@@ -1032,7 +1044,10 @@ export function reasonLines(r: Reason): ReasonLine[] {
     const words = r.words.length > 0 ? `words ${r.words.map((w) => `"${w}"`).join(", ")}` : "";
     if (facts !== "" || words !== "") out.push({ label: "Read", text: [facts, words].filter((x) => x !== "").join(" · "), facts, words });
   }
-  if (r.rule) out.push({ label: "Rule", text: r.rule });
+  if (r.rule) {
+    const f = foldRule(r.rule);
+    out.push(f.whole === null ? { label: "Rule", text: r.rule } : { label: "Rule", text: f.short, whole: f.whole });
+  }
   if (r.said) out.push({ label: "Said", text: r.said });
   if (r.means) out.push({ label: "Means", text: r.means, whole: r.meansWhole });
   return out;
@@ -1134,15 +1149,21 @@ export function foldWords(text: string): string {
 /**
  * Every place a matched word stands in a text, from `from` on, as [start,
  * end) in the text's own characters: the same letters in any case, a
- * separator or a space for each separator or space. Nothing near is taken
- * for it: where the text does not hold the word so, there is no place.
+ * separator or a space for each separator or space, and only as whole words:
+ * a place counts where the folded text has a space or its edge right before
+ * it and right after it, so `SE` is not found in `base` or `TSE`. Nothing
+ * near is taken for it: where the text does not hold the word so, there is no
+ * place.
  */
 export function wordSpans(text: string, word: string, from = 0): [number, number][] {
   const w = foldWords(word.trim());
   if (w.trim() === "") return [];
   const t = foldWords(text);
   const out: [number, number][] = [];
-  for (let i = t.indexOf(w, from); i >= 0; i = t.indexOf(w, i + 1)) out.push([i, i + w.length]);
+  for (let i = t.indexOf(w, from); i >= 0; i = t.indexOf(w, i + 1)) {
+    const e = i + w.length;
+    if ((i === 0 || t[i - 1] === " ") && (e === t.length || t[e] === " ")) out.push([i, e]);
+  }
   return out;
 }
 

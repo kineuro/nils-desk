@@ -731,6 +731,7 @@ dl.facts dd .raters-change { margin-left: 0.6rem; }
 .reason-axis { font-size: 11px; color: var(--n-text-faint); }
 .reason-tip { display: inline; }
 .reason-tip-trigger { border-bottom: 1px dotted var(--n-text-faint); cursor: help; }
+.reason-folded::after { content: "…"; color: var(--n-text-faint); }
 .reason-tip-trigger:focus-visible { outline: 2px solid var(--n-focus); outline-offset: 1px; border-radius: var(--n-radius); }
 .reason-tip-body { position: absolute; z-index: 6; top: 100%; left: 0; right: 0; padding: 0.35rem 0.5rem; border: 1px solid var(--n-line-strong); border-radius: var(--n-radius); background: var(--n-bg-raised); color: var(--n-text); font-style: normal; box-shadow: 0 0.3rem 0.8rem var(--n-scrim); }
 .reason-tip-body[hidden] { display: none; }

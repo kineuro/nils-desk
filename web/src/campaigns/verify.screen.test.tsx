@@ -15,7 +15,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CAMPAIGN_ID, doorsOf, fakeEngine, PROPOSAL, REASON_MEMPRAGE, REASON_MPRAGE, REASONS_VERIFY, WHY_VERIFY, WHY_VERIFY_PLANTED, type Asked } from "../../test/layout/reader.fixture";
+import { CAMPAIGN_ID, doorsOf, fakeEngine, PROPOSAL, REASON_MEMPRAGE, REASON_MPRAGE, REASONS_VERIFY, RULE_MPRAGE, RULE_MPRAGE_SHORT, WHY_VERIFY, WHY_VERIFY_PLANTED, type Asked } from "../../test/layout/reader.fixture";
 import type { Capabilities } from "../capabilities";
 import { DEFAULT_WORDS, OPEN_AB_WORDS, PLANTED_WORDS } from "./reader";
 import { forgetReadings } from "./readerDoors";
@@ -185,7 +185,8 @@ describe("the reason on a verify item (record 58 P1 as amended 2026-12-12)", () 
     expect(labels(under("technique"))).toEqual(["Read", "Rule", "Means"]);
     expect(line(under("technique"), "Read")?.textContent).toBe(READ_MPRAGE);
     expect(line(under("technique"), "Read")?.querySelector(".reason-read")).not.toBeNull();
-    expect(line(under("technique"), "Rule")?.textContent).toBe(REASON_MPRAGE.rule);
+    expect(shown(line(under("technique"), "Rule"))).toBe(RULE_MPRAGE_SHORT);
+    expect(shown(line(under("base"), "Rule"))).toBe(REASONS_VERIFY.base[0].rule);
     expect(shown(line(under("technique"), "Means"))).toBe(REASON_MPRAGE.means);
     expect(labels(under("base"))).toEqual(["Read", "Rule", "Means"]);
     expect(line(under("base"), "Read")?.textContent).toBe("ScanningSequence GR\\IR · TI 900 · TR 2300 · FlipAngle 9 · acquisition_contrast T1");
@@ -211,9 +212,14 @@ describe("the reason on a verify item (record 58 P1 as amended 2026-12-12)", () 
     await until(() => under("technique")?.querySelector(".axis-reason"));
     await press("H");
     await until(() => under("technique")?.querySelector(".axis-reason.compact"));
-    // the Rule line, else the default line, else Said, else Means
+    // the Rule line's short text, else the default line, else Said, else Means
     expect(labels(under("technique"))).toEqual(["Rule"]);
-    expect(shown(line(under("technique"), "Rule"))).toBe(REASON_MPRAGE.rule);
+    expect(shown(line(under("technique"), "Rule"))).toBe(RULE_MPRAGE_SHORT);
+    // a Rule without a semicolon shows whole, and its tip holds the other lines only
+    expect(shown(line(under("base"), "Rule"))).toBe(REASONS_VERIFY.base[0].rule);
+    const baseTrigger = under("base")!.querySelector<HTMLElement>(".reason-tip-trigger")!;
+    expect(baseTrigger.classList.contains("reason-folded")).toBe(false);
+    expect([...tipOf(baseTrigger).querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Read", "Means"]);
     expect(labels(under("provenance"))).toEqual(["Read"]);
     expect(shown(line(under("provenance"), "Read"))).toBe(DEFAULT_WORDS);
     expect(labels(under("body_part"))).toEqual(["Said"]);
@@ -228,8 +234,10 @@ describe("the reason on a verify item (record 58 P1 as amended 2026-12-12)", () 
     expect(tip.hidden).toBe(true);
     await act(async () => trigger.focus());
     expect(tip.hidden).toBe(false);
-    expect([...tip.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Read", "Means"]);
+    expect([...tip.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Read", "Rule", "Means"]);
     expect(tip.textContent).toContain(READ_MPRAGE);
+    // the whole rule sentence, exclusions and all
+    expect(tip.textContent).toContain(RULE_MPRAGE);
     expect(tip.textContent).toContain(REASON_MPRAGE.means_whole);
     await act(async () => trigger.blur());
     expect(tip.hidden).toBe(true);
@@ -260,15 +268,29 @@ describe("the reason on a verify item (record 58 P1 as amended 2026-12-12)", () 
     expect(tip.hidden).toBe(true);
     // a Means with nothing more is plain words
     expect(line(under("base"), "Means")?.querySelector(".reason-tip-trigger")).toBeNull();
+    // the folded Rule is the row's first stop: its short text, the whole sentence on focus
+    const ruleTrigger = line(under("technique"), "Rule")!.querySelector<HTMLElement>(".reason-tip-trigger")!;
+    expect(ruleTrigger.textContent).toBe(RULE_MPRAGE_SHORT);
+    expect(ruleTrigger.classList.contains("reason-folded")).toBe(true);
+    const ruleTip = tipOf(ruleTrigger);
+    expect(ruleTip.textContent).toBe(RULE_MPRAGE);
+    expect(ruleTip.hidden).toBe(true);
+    // a Rule without a semicolon is plain words
+    expect(line(under("base"), "Rule")?.querySelector(".reason-tip-trigger")).toBeNull();
     // Tab from the row's find box stops on the reason before the next row
     const find = row("technique").querySelector<HTMLInputElement>("input.axis-find")!;
     await act(async () => find.focus());
     await press("Tab", find);
-    expect(document.activeElement).toBe(trigger);
+    expect(document.activeElement).toBe(ruleTrigger);
+    expect(ruleTip.hidden).toBe(false);
+    await press("Escape", ruleTrigger);
+    expect(ruleTip.hidden).toBe(true);
+    expect(document.activeElement).toBe(ruleTrigger);
+    // the whole meaning opens on its own focus as before
+    await act(async () => trigger.focus());
     expect(tip.hidden).toBe(false);
     await press("Escape", trigger);
     expect(tip.hidden).toBe(true);
-    expect(document.activeElement).toBe(trigger);
     // a row whose reason has nothing more: Tab goes on to the next row, as before
     const baseFind = row("base").querySelector<HTMLInputElement>("input.axis-find")!;
     await act(async () => baseFind.focus());
@@ -287,7 +309,7 @@ describe("the reason on a verify item (record 58 P1 as amended 2026-12-12)", () 
       ["Said", "Means"],
     ]);
     expect(line(sides[0], "Read")?.textContent).toBe(READ_MPRAGE);
-    expect(line(sides[0], "Rule")?.textContent).toBe(REASON_MPRAGE.rule);
+    expect(shown(line(sides[0], "Rule"))).toBe(RULE_MPRAGE_SHORT);
     expect(line(sides[1], "Said")?.textContent).toBe(REASON_MEMPRAGE.said);
     expect(shown(line(sides[1], "Means"))).toBe(REASON_MEMPRAGE.means);
     // each side's lines under its own value

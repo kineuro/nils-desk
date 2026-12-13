@@ -78,7 +78,7 @@ export function AbBar({ s, chosen, onChoose, busy, reasons = null, compact = fal
  * 2026-12-12), under its axis's row or its side of an A/B axis: up to four
  * labelled lines, Read, Rule, Said and Means, each only where it has
  * something. Expanded, every line shows, and the whole meaning is a hover or
- * a focus away; compact, one line shows (the Rule, else the pack's default,
+ * a focus away; compact, one line shows (the Rule's part before its first `; `, else the pack's default,
  * else Said, else Means) and the rest are a hover or a focus on it away.
  * Where the person chose another value than the one it was made for, the
  * lines stay, dimmed, under a note that they are the proposed value's.
@@ -104,9 +104,10 @@ export function ReasonLines({ r, compact = false, stale = false }: { r: Reason; 
       </div>
     );
   const one = compactLine(lines)!;
-  // the rest a hover or a focus away, the whole meaning in place of its first sentence
-  const rest = lines.filter((l) => l !== one).map((l) => (l.label === "Means" && l.whole ? { ...l, text: l.whole, whole: null } : l));
-  if (one.label === "Means" && one.whole) rest.push({ label: "Means", text: one.whole });
+  // the rest a hover or a focus away, each line whole: the whole meaning in place of its first sentence, the whole rule in place of its first part
+  const whole = (l: ReasonLine): ReasonLine => (l.whole ? { ...l, text: l.whole, whole: null } : l);
+  const rest = lines.filter((l) => l !== one || one.whole).map(whole);
+  const folded = one.label === "Rule" && !!one.whole;
   return (
     <div className={cls}>
       {note}
@@ -114,7 +115,7 @@ export function ReasonLines({ r, compact = false, stale = false }: { r: Reason; 
         <dt>{one.label}</dt>
         <dd>
           {rest.length > 0 ? (
-            <Tip tip={<ReasonRows lines={rest} />} className={one.label === "Read" && !one.byDefault ? "reason-read" : undefined}>
+            <Tip tip={<ReasonRows lines={rest} />} className={one.label === "Read" && !one.byDefault ? "reason-read" : folded ? "reason-folded" : undefined}>
               {one.text}
             </Tip>
           ) : (
@@ -136,7 +137,7 @@ function ReasonRows({ lines }: { lines: ReasonLine[] }) {
   );
 }
 
-/** One labelled line: the Read line's facts in the header's monospace, the Means line's whole text a hover or a focus away. */
+/** One labelled line: the Read line's facts in the header's monospace, the whole text of a Means or a folded Rule line a hover or a focus away. */
 function ReasonRow({ l }: { l: ReasonLine }) {
   return (
     <>
@@ -144,8 +145,10 @@ function ReasonRow({ l }: { l: ReasonLine }) {
       <dd>
         {l.label === "Read" && !l.byDefault ? (
           <span className="reason-read">{l.text}</span>
-        ) : l.label === "Means" && l.whole ? (
-          <Tip tip={<span className="reason-tip-whole">{l.whole}</span>}>{l.text}</Tip>
+        ) : l.whole ? (
+          <Tip tip={<span className="reason-tip-whole">{l.whole}</span>} className={l.label === "Rule" ? "reason-folded" : undefined}>
+            {l.text}
+          </Tip>
         ) : (
           l.text
         )}
