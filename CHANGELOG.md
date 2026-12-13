@@ -2,7 +2,9 @@
 
 All notable changes to the NILS desk are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The first release will be 1.0.0; until then pre-releases are tagged `v1.0.0-alpha.N`, then `v1.0.0-beta.N` from the first beta.
 
-## [Unreleased]
+## [1.0.0-beta.19] - 2026-12-13
+
+The nineteenth desk beta: a verify item says why each value is filled in. Under each asked axis stand the header facts and the words the deciding rule read, marked in the header as well, the rule's own sentence and what the value means; where no rule decided, the line says the pack's default gave the value. It needs engine 1.0.0-beta.31; with an older engine the screen is what it was.
 
 ### Added
 
