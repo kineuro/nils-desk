@@ -226,6 +226,11 @@ export const PLANTED = { share: 0.1, count: 25, opened: false };
 const MEANS_MPRAGE = "Magnetisation-prepared rapid gradient echo: a 3D inversion-prepared spoiled gradient echo.";
 const MEANS_MEMPRAGE = "Multi-echo MPRAGE: an MPRAGE read out at several echoes, usually combined.";
 
+/** A rule sentence with an exclusion after its first semicolon, as the pack's many are. */
+export const RULE_MPRAGE = "an inversion-prepared 3D spoiled gradient echo named MPRAGE is an MPRAGE; never a plain spin echo, nor a gradient echo the header gives without an inversion";
+/** What of it shows before the first semicolon. */
+export const RULE_MPRAGE_SHORT = "an inversion-prepared 3D spoiled gradient echo named MPRAGE is an MPRAGE";
+
 export const REASON_MPRAGE = {
   value: "MPRAGE",
   facts: [
@@ -235,7 +240,7 @@ export const REASON_MPRAGE = {
     { key: "inversion_time", name: "TI", value: "900" },
   ],
   words: ["mprage"],
-  rule: "an inversion-prepared 3D spoiled gradient echo named MPRAGE is an MPRAGE",
+  rule: RULE_MPRAGE,
   means: MEANS_MPRAGE,
   means_whole: `${MEANS_MPRAGE} The inversion before each readout train gives the grey and white matter contrast a T1-weighted volume is read for.`,
   said: null,
@@ -255,7 +260,7 @@ export const REASON_MEMPRAGE = {
 };
 
 /** A planted technique's reason: the axis's own facts and words, the sentence of a rule that sets the planted value, its meaning, no one's words. */
-export const REASON_PLANTED = { ...REASON_MPRAGE, value: "MEMPRAGE", rule: "a multi-echo inversion-prepared 3D gradient echo is a multi-echo MPRAGE", means: MEANS_MEMPRAGE, means_whole: REASON_MEMPRAGE.means_whole };
+export const REASON_PLANTED = { ...REASON_MPRAGE, value: "MEMPRAGE", rule: "a multi-echo inversion-prepared 3D gradient echo is a multi-echo MPRAGE; never a single-echo readout", means: MEANS_MEMPRAGE, means_whole: REASON_MEMPRAGE.means_whole };
 
 const NO_VALUE = "No value is given for this axis.";
 

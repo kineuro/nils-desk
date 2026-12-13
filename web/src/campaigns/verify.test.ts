@@ -8,10 +8,10 @@
 // gives for each value, read leniently and drawn from their contents alone.
 
 import { describe, expect, it } from "vitest";
-import { ASKED, PROPOSAL, QUESTION, READER_A, READER_B, REASON_MEMPRAGE, REASON_MPRAGE, REASONS_VERIFY, RESULTS_VERIFY, STATS_VERIFY, WHY_BLIND, WHY_VERIFY, WHY_VERIFY_AB, WHY_VERIFY_PLANTED } from "../../test/layout/reader.fixture";
+import { ASKED, PROPOSAL, QUESTION, READER_A, READER_B, REASON_MEMPRAGE, REASON_MPRAGE, RULE_MPRAGE, RULE_MPRAGE_SHORT, REASONS_VERIFY, RESULTS_VERIFY, STATS_VERIFY, WHY_BLIND, WHY_VERIFY, WHY_VERIFY_AB, WHY_VERIFY_PLANTED } from "../../test/layout/reader.fixture";
 import type { Json } from "../ask/client";
 import { confusionRows, confusionWords, emptyDraft, makeBody, plantedBody, PURPOSE_WORDS, purposeOf, type Campaign, type Draft, type Given } from "./client";
-import { chosenSide, compactLine, DEFAULT_WORDS, factFields, foldWords, headerLines, markedPieces, partPieces, PLANTED_WORDS, readingOf, reasonLines, reasonPlaces, reasonsOf, reasonWords, sameValue, statsOf, suggestedValue, suggestionOf, takeCandidate, verifySuggestionOf, verifyWords, wordSpans, type HeaderMarks } from "./reader";
+import { chosenSide, compactLine, DEFAULT_WORDS, factFields, foldRule, foldWords, headerLines, markedPieces, partPieces, PLANTED_WORDS, readingOf, reasonLines, reasonPlaces, reasonsOf, reasonWords, sameValue, statsOf, suggestedValue, suggestionOf, takeCandidate, verifySuggestionOf, verifyWords, wordSpans, type HeaderMarks } from "./reader";
 import { catchWords, nameOf, raterNames, resultsOf, type Results } from "./results";
 import { rowsOf, verifyRows } from "./workspace";
 
@@ -261,7 +261,7 @@ describe("a verify item's reasons (record 58 P1 as amended 2026-12-12)", () => {
     const r = readingOf(why).reasons!;
     expect(reasonLines(r.technique[0])).toEqual([
       { label: "Read", text: READ_MPRAGE, facts: "MRAcquisitionType 3D · ScanningSequence GR\\IR · SequenceVariant SK\\SP\\MP · TI 900", words: 'words "mprage"' },
-      { label: "Rule", text: REASON_MPRAGE.rule },
+      { label: "Rule", text: RULE_MPRAGE_SHORT, whole: RULE_MPRAGE },
       { label: "Means", text: REASON_MPRAGE.means, whole: REASON_MPRAGE.means_whole },
     ]);
     expect(reasonLines(r.body_part[0]).map((l) => [l.label, l.text])).toEqual([
@@ -284,7 +284,7 @@ describe("a verify item's reasons (record 58 P1 as amended 2026-12-12)", () => {
     expect([r.words, r.said]).toEqual([[], null]);
     expect(reasonLines(r).map((l) => [l.label, l.text])).toEqual([
       ["Read", "MRAcquisitionType 3D · ScanningSequence GR\\IR · SequenceVariant SK\\SP\\MP · TI 900"],
-      ["Rule", REASON_MPRAGE.rule],
+      ["Rule", RULE_MPRAGE_SHORT],
       ["Means", REASON_MPRAGE.means],
     ]);
     // words alone, no facts
@@ -354,6 +354,37 @@ describe("a verify item's reasons (record 58 P1 as amended 2026-12-12)", () => {
   });
 });
 
+describe("a rule's sentence folded at its first semicolon (record 58 P1 as amended 2026-12-12)", () => {
+  it("shows the part before the first semicolon, and the sentence as sent whole", () => {
+    // no semicolon: whole, nothing more
+    expect(foldRule("a gradient echo with an inversion is T1-weighted")).toEqual({ short: "a gradient echo with an inversion is T1-weighted", whole: null });
+    // one: the part before it
+    const one = "an inversion-prepared turbo spin echo, or a name such as TIRM; never a plain spin echo";
+    expect(foldRule(one)).toEqual({ short: "an inversion-prepared turbo spin echo, or a name such as TIRM", whole: one });
+    // two: only the first counts
+    const two = "a fat-saturated read; never a water-only read; at a short echo time it lies between PD and T2";
+    expect(foldRule(two)).toEqual({ short: "a fat-saturated read", whole: two });
+    // spaces around it are trimmed from the short text, never from the whole
+    const spaced = "  a fat-saturated read   ; never a water-only read ";
+    expect(foldRule(spaced)).toEqual({ short: "a fat-saturated read", whole: spaced });
+    // a semicolon with no space after it is not the cut
+    expect(foldRule("read a;b as one")).toEqual({ short: "read a;b as one", whole: null });
+    // nothing before it: nothing to fold to
+    expect(foldRule("; never anything")).toEqual({ short: "; never anything", whole: null });
+  });
+
+  it("makes the Rule line of it: the short text, the whole equal to the sentence sent; no semicolon, no whole", () => {
+    const why = readingOf(WHY_VERIFY as unknown as Json);
+    const base = { ...why.reasons!.technique[0] };
+    const sent = "a name such as FLAIR; never a plain T2; at a short echo time it lies between PD and T2";
+    const folded = reasonLines({ ...base, rule: sent }).find((l) => l.label === "Rule")!;
+    expect(folded).toEqual({ label: "Rule", text: "a name such as FLAIR", whole: sent });
+    expect(reasonLines({ ...base, rule: "a name such as FLAIR" }).find((l) => l.label === "Rule")).toEqual({ label: "Rule", text: "a name such as FLAIR" });
+    // the compact line is the Rule, short
+    expect(compactLine(reasonLines({ ...base, rule: sent }))?.text).toBe("a name such as FLAIR");
+  });
+});
+
 describe("the words a reason matched, marked where the header's text holds them (record 58 P1 as amended 2026-12-12)", () => {
   const some = (faint: string[], bright: string[] = []) => ({ faint, bright });
   const marked = (text: string, faint: string[], bright: string[] = []) =>
@@ -373,7 +404,7 @@ describe("the words a reason matched, marked where the header's text holds them 
     expect(marked("ax T1_MPRAGE sag", ["t1 mprage"])).toEqual([["T1_MPRAGE", 1]]);
   });
 
-  it("marks every place a word stands, overlapping ones as one run", () => {
+  it("marks every place a word stands as a whole word, at the text's start and end too", () => {
     expect(wordSpans("mprage_t1_MPRAGE", "mprage")).toEqual([
       [0, 6],
       [10, 16],
@@ -382,16 +413,38 @@ describe("the words a reason matched, marked where the header's text holds them 
       ["mprage", 1],
       ["MPRAGE", 1],
     ]);
-    expect(wordSpans("aaaa", "aa")).toEqual([
+    // two places that would overlap inside a longer token are no places; whole tokens next to each other are
+    expect(wordSpans("aaaa", "aa")).toEqual([]);
+    expect(wordSpans("aa aa aa", "aa")).toEqual([
       [0, 2],
-      [1, 3],
-      [2, 4],
+      [3, 5],
+      [6, 8],
     ]);
-    expect(markedPieces("baaaab", some(["aa"]))).toEqual([
-      { text: "b", mark: 0 },
-      { text: "aaaa", mark: 1 },
-      { text: "b", mark: 0 },
+    expect(markedPieces("baaaab", some(["aa"]))).toEqual([{ text: "baaaab", mark: 0 }]);
+    expect(markedPieces("b aa b", some(["aa"]))).toEqual([
+      { text: "b ", mark: 0 },
+      { text: "aa", mark: 1 },
+      { text: " b", mark: 0 },
     ]);
+  });
+
+  it("marks a word as a whole token as written: SE in T1 SE TRA, not in base or TSE; T2-weighted across its separator", () => {
+    expect(wordSpans("T1 SE TRA", "SE")).toEqual([[3, 5]]);
+    expect(wordSpans("T1_SE_TRA", "SE")).toEqual([[3, 5]]);
+    expect(wordSpans("SE", "SE")).toEqual([[0, 2]]);
+    expect(wordSpans("SE T1 SE", "SE")).toEqual([
+      [0, 2],
+      [6, 8],
+    ]);
+    expect(wordSpans("base TSE sequence", "SE")).toEqual([]);
+    expect(wordSpans("T1 TSE", "SE")).toEqual([]);
+    expect(wordSpans("T1 SEQ", "SE")).toEqual([]);
+    expect(wordSpans("ax T2-weighted tse", "T2-weighted")).toEqual([[3, 14]]);
+    expect(wordSpans("ax T2_weighted tse", "T2-weighted")).toEqual([[3, 14]]);
+    expect(wordSpans("ax T2-weightedx", "T2-weighted")).toEqual([]);
+    expect(marked("ax T1 SE TRA base TSE", ["SE"])).toEqual([["SE", 1]]);
+    // from skips the places before it
+    expect(wordSpans("SE T1 SE", "SE", 3)).toEqual([[6, 8]]);
   });
 
   it("marks nothing where the text does not hold the word so: no near match", () => {

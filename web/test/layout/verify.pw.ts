@@ -220,7 +220,10 @@ for (const theme of THEMES) {
       await expect(trigger).toBeFocused();
       const tip = row("technique").locator('[role="tooltip"]');
       await expect(tip).toBeVisible();
-      await expect(tip.locator("dt")).toHaveText(["Read", "Means"]);
+      await expect(tip.locator("dt")).toHaveText(["Read", "Rule", "Means"]);
+      // the line shows the short rule, the tip the whole sentence
+      await expect(trigger).toHaveText("an inversion-prepared 3D spoiled gradient echo named MPRAGE is an MPRAGE");
+      await expect(tip).toContainText("never a plain spin echo");
       await expect(tip).toContainText("The inversion before each readout train");
       await allReadable(page, vp.width, `compact ${vp.name} ${theme}`);
       await noSideways(page, vp.width);
